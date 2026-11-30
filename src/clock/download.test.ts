@@ -6,6 +6,9 @@ import { buildSnapshots } from '../snapshots/refresh'
 import calendar from '../sources/__fixtures__/calendar-2026.json'
 import of1Sessions from '../sources/__fixtures__/of1-sessions-2026.json'
 import of1Quali from '../sources/__fixtures__/of1-result-11424.json'
+import of1SprintGrid from '../sources/__fixtures__/of1-grid-11379.json'
+import of1SprintQuali from '../sources/__fixtures__/of1-result-11379.json'
+import sprint17 from '../sources/__fixtures__/sprint-2026-17.json'
 import constructors22 from '../sources/__fixtures__/constructorstandings-2026-22.json'
 import constructorsStale from '../sources/__fixtures__/constructorstandings-2026-22-stale.json'
 import drivers22 from '../sources/__fixtures__/driverstandings-2026-22.json'
@@ -15,6 +18,7 @@ import pits22 from '../sources/__fixtures__/pitstops-2026-22.json'
 import quali22 from '../sources/__fixtures__/qualifying-2026-22.json'
 import results21 from '../sources/__fixtures__/results-2026-21.json'
 import results22 from '../sources/__fixtures__/results-2026-22.json'
+import { parseResults } from '../sources/jolpica'
 import { runDownload } from './download'
 import type { Dataset, Job } from './plan'
 
@@ -29,7 +33,7 @@ beforeEach(async () => {
 })
 
 const now = new Date('2026-11-29T19:00:00Z')
-const job = (dataset: Exclude<Dataset, 'grid' | 'quali-times'>, round = 22): Job => ({ source: 'jolpica', dataset, season: 2026, round })
+const job = (dataset: Exclude<Dataset, 'grid' | 'quali-times' | 'sprint-grid' | 'sprint-quali'>, round = 22): Job => ({ source: 'jolpica', dataset, season: 2026, round })
 const GRID: Job = { source: 'openf1', dataset: 'grid', season: 2026, round: 22, sessionKey: 11424 }
 
 /** Responde siempre lo mismo y anota las URLs pedidas. */
@@ -364,5 +368,119 @@ describe('tiempos de la clasificación desde OpenF1', () => {
     it('lo de Jolpica no se anota: su 429 es de todos los turnos', async () => {
       expect(await logged(job('race'), source({}, 429).fetcher)).toEqual([])
     })
+  })
+})
+
+describe('la sprint', () => {
+  const SQ: Job = { source: 'openf1', dataset: 'sprint-quali', season: 2026, round: 17, sessionKey: 11379 }
+  const SPRINT_GRID: Job = { source: 'openf1', dataset: 'sprint-grid', season: 2026, round: 17, sessionKey: 11379 }
+  const SPRINT = job('sprint', 17)
+  const entrants = parseResults(sprint17, 'sprint').drivers
+
+  beforeEach(async () => {
+    await env.DB.prepare('delete from drivers').run()
+    await saveResults(db, { drivers: entrants, constructors: [], results: [] })
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  const rowsOf = (kind: string) => env.DB.prepare(
+    `select driver_id, constructor_id, car_number, position, q1, q2, q3 from results where round = 17 and kind = '${kind}' order by position`,
+  ).all<Record<string, unknown>>().then((r) => r.results)
+  const car = async (kind: string, n: number) => (await rowsOf(kind)).find((r) => r.car_number === n)!
+  const rename = (n: number, driver: string, team: string) => env.DB.prepare(
+    "update results set driver_id = ?, constructor_id = ? where round = 17 and kind = 'sprint_quali' and car_number = ?",
+  ).bind(driver, team, n).run()
+  const logs = () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    return () => log.mock.calls.map((c) => c.join(' '))
+  }
+
+  it.each([
+    ['la clasificación sprint', SQ, 'https://api.openf1.org/v1/session_result?session_key=11379', of1SprintQuali],
+    ['su grilla', SPRINT_GRID, 'https://api.openf1.org/v1/starting_grid?session_key=11379', of1SprintGrid],
+    ['el resultado', SPRINT, 'https://api.jolpi.ca/ergast/f1/2026/17/sprint.json?limit=100', sprint17],
+  ] as const)('pide %s a su URL', async (_, j, url, body) => {
+    const s = source(body)
+    await runDownload(db, j, now, s.fetcher)
+    expect(s.urls).toEqual([url])
+  })
+
+  it('guarda la clasificación sprint y anota la página', async () => {
+    expect(await run(SQ, of1SprintQuali)).toBe('saved')
+    expect(await count("results where round = 17 and kind = 'sprint_quali'")).toBe(22)
+    expect((await rowsOf('sprint_quali')).find((r) => r.position === 1))
+      .toMatchObject({ driver_id: 'max_verstappen', q1: '1:33.477', q3: '1:31.156' })
+    expect(await queued()).toEqual(['race:2026:17'])
+  })
+  it('con un auto sin identificar no guarda nada y lo anota en el log', async () => {
+    await env.DB.prepare('delete from drivers where car_number in (3, 55)').run()
+    const lines = logs()
+    expect(await run(SQ, of1SprintQuali)).toBe('not-yet')
+    expect(lines()).toEqual(['openf1 not-yet: pilotos sin identificar (autos 3, 55)'])
+    expect(await count('results where round = 17')).toBe(0)
+    expect(await queued()).toEqual([])
+  })
+  it('el resultado de la sprint alcanza para identificarlos', async () => {
+    await env.DB.prepare('delete from drivers').run()
+    expect(await run(SPRINT, sprint17)).toBe('saved')
+    // Aunque la tabla de pilotos no los tuviera: valen los del resultado de esa ronda.
+    await env.DB.prepare('delete from drivers').run()
+    expect(await run(SQ, of1SprintQuali)).toBe('saved')
+    expect(await car('sprint_quali', 3)).toMatchObject({ driver_id: 'max_verstappen', constructor_id: 'red_bull' })
+  })
+  const without = (edit: (rows: any[]) => any[]) => edit(structuredClone(of1SprintQuali) as any[])
+  it.each([
+    ['17 autos', without((r) => r.slice(0, 17)), 17],
+    ['el primero sin SQ3 todavía', without((r) => r.map((x) => (x.position === 1 ? { ...x, duration: [x.duration[0], x.duration[1], null] } : x))), 22],
+  ])('con %s es todavía no, y lo dice', async (_, body, cars) => {
+    const lines = logs()
+    expect(await run(SQ, body)).toBe('not-yet')
+    expect(lines()).toEqual([`openf1 not-yet: clasificación sprint incompleta (${cars} autos)`])
+    expect(await count('results where round = 17')).toBe(0)
+    expect(await queued()).toEqual([])
+  })
+
+  it('la grilla de la sprint se guarda como de la sprint', async () => {
+    expect(await run(SPRINT_GRID, of1SprintGrid)).toBe('saved')
+    expect(await count("grids where round = 17 and kind = 'sprint' and source = 'openf1'")).toBe(22)
+    expect(await queued()).toEqual([])
+  })
+  it('una grilla de la sprint de 17 autos no se guarda', async () => {
+    const lines = logs()
+    expect(await run(SPRINT_GRID, of1SprintGrid.slice(0, 17))).toBe('not-yet')
+    expect(lines()).toEqual(['openf1 not-yet: grilla incompleta (17 autos)'])
+    expect(await count('grids')).toBe(0)
+  })
+
+  it('guarda el resultado de la sprint y anota solo la página', async () => {
+    expect(await run(SPRINT, sprint17)).toBe('saved')
+    expect(await count("results where round = 17 and kind = 'sprint'")).toBe(22)
+    expect(await queued()).toEqual(['race:2026:17'])
+  })
+  it('un resultado de la sprint de 17 filas no se guarda', async () => {
+    const half = structuredClone(sprint17) as any
+    half.MRData.RaceTable.Races[0].SprintResults = half.MRData.RaceTable.Races[0].SprintResults.slice(0, 17)
+    expect(await run(SPRINT, half)).toBe('not-yet')
+    expect(await count('results where round = 17')).toBe(0)
+  })
+  it('el resultado corrige piloto y equipo de la clasificación sprint ya guardada', async () => {
+    await run(SQ, of1SprintQuali)
+    const before = await car('sprint_quali', 3)
+    await rename(3, 'otro', 'otro')
+    expect(await run(SPRINT, sprint17)).toBe('saved')
+    expect(await car('sprint_quali', 3)).toEqual(before)
+    expect(before).toMatchObject({ driver_id: 'max_verstappen', constructor_id: 'red_bull' })
+  })
+  it('si la corrección dejara dos filas del mismo piloto, no toca la clasificación sprint', async () => {
+    await run(SQ, of1SprintQuali)
+    await rename(3, 'otro', 'otro')
+    await rename(55, 'max_verstappen', 'red_bull') // el 55 no va a estar en el resultado: se queda como está
+    const before = await rowsOf('sprint_quali')
+    const partial = structuredClone(sprint17) as any
+    const race = partial.MRData.RaceTable.Races[0]
+    race.SprintResults = race.SprintResults.filter((r: any) => r.number !== '55')
+    expect(await run(SPRINT, partial)).toBe('saved')
+    expect(await rowsOf('sprint_quali')).toEqual(before)
+    expect(await count("results where round = 17 and kind = 'sprint'")).toBe(21)
   })
 })

@@ -1,12 +1,16 @@
 // Qué se descarga en esta ejecución y qué dato está atrasado. Pura, como decideNotices.
 import type { SessionRow } from '../types'
 
-export type Dataset = 'quali' | 'quali-times' | 'grid' | 'race' | 'standings-drivers' | 'standings-constructors' | 'pit-stops'
+export type Dataset =
+  | 'quali' | 'quali-times' | 'grid' | 'race' | 'standings-drivers' | 'standings-constructors' | 'pit-stops'
+  | 'sprint-quali' | 'sprint-grid' | 'sprint'
+/** Las que se le piden a OpenF1: necesitan la clave de una clasificación. */
+type FromOpenF1 = 'quali-times' | 'grid' | 'sprint-quali' | 'sprint-grid'
 /** `temporada:ronda:dataset` de lo que ya está guardado. */
 export type Have = ReadonlySet<string>
 export type Job =
-  | { source: 'jolpica'; dataset: Exclude<Dataset, 'grid' | 'quali-times'>; season: number; round: number }
-  | { source: 'openf1'; dataset: 'grid' | 'quali-times'; season: number; round: number; sessionKey: number }
+  | { source: 'jolpica'; dataset: Exclude<Dataset, FromOpenF1>; season: number; round: number }
+  | { source: 'openf1'; dataset: FromOpenF1; season: number; round: number; sessionKey: number }
   | { source: 'jolpica'; dataset: 'calendar'; season: number }
 export type Late = { dataset: 'quali' | 'quali-times' | 'race' | 'standings-drivers' | 'standings-constructors'; season: number; round: number }
 
@@ -16,7 +20,7 @@ const GIVE_UP = 72 * HOUR
 const LATE = 6 * HOUR
 const GRID_WINDOW = 3 * HOUR
 
-type SessionDataset = Exclude<Dataset, 'grid' | 'quali-times'>
+type SessionDataset = Exclude<Dataset, FromOpenF1 | 'sprint'>
 // Qué trae cada sesión, en el orden en que se pide, y cuánto después del inicio termina.
 const RESULTS: Partial<Record<SessionRow['kind'], { end: number; chain: SessionDataset[] }>> = {
   quali: { end: 60 * MINUTE, chain: ['quali'] },

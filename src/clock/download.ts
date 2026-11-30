@@ -3,13 +3,13 @@
 import { and, eq, inArray, like, sql } from 'drizzle-orm'
 import { cause } from '../app'
 import { saveCalendar, saveGrid, savePitStops, saveResults, saveStandings, type Db } from '../db/save'
-import { kv, races, results, sessions, standings } from '../db/schema'
+import { drivers, kv, races, results, sessions, standings } from '../db/schema'
 import { tableAddsUp } from '../notices/decide'
 import { shownSeason } from '../snapshots/refresh'
 import { fetchAllPages, fetchJson, HttpError, NotReady } from '../sources/http'
 import { parseCalendar, parsePitStops, parseQualifying, parseResults, parseStandings } from '../sources/jolpica'
-import { formatLap, matchSessionKeys, parseGrid, parseSessionResult, parseSessions } from '../sources/openf1'
-import type { RaceRow, SessionRow } from '../types'
+import { formatLap, knownDrivers, matchSessionKeys, parseGrid, parseSessionResult, parseSessions, sprintQualiRows } from '../sources/openf1'
+import type { RaceRow, ResultRow, SessionRow } from '../types'
 import { markCalendarSynced, queueParts } from './state'
 import type { Job } from './plan'
 
@@ -19,7 +19,7 @@ type SessionJob = Exclude<Job, { dataset: 'calendar' }>
 const JOLPICA = 'https://api.jolpi.ca/ergast/f1'
 const OPENF1 = 'https://api.openf1.org/v1'
 const PATHS = {
-  quali: 'qualifying', race: 'results', 'standings-drivers': 'driverstandings',
+  quali: 'qualifying', race: 'results', sprint: 'sprint', 'standings-drivers': 'driverstandings',
   'standings-constructors': 'constructorstandings', 'pit-stops': 'pitstops',
 } as const
 /** Corren 22. Con menos de esto, la fuente publicó a medias: el aviso no se corrige después. */
@@ -177,12 +177,57 @@ async function downloadQualiTimes(db: Db, job: SessionJob & { source: 'openf1' }
   return 'saved'
 }
 
+const roundResults = (db: Db, job: SessionJob, kind: ResultRow['kind']) =>
+  db.select().from(results).where(and(eq(results.season, job.season), eq(results.round, job.round), eq(results.kind, kind)))
+
+/** La clasificación sprint solo está en OpenF1, que no sabe de pilotos: cada auto se identifica por su número. */
+async function downloadSprintQuali(db: Db, job: SessionJob & { source: 'openf1' }, fetcher: typeof fetch): Promise<Outcome> {
+  const body = await get(job.source, `${OPENF1}/session_result?session_key=${job.sessionKey}`, fetcher)
+  if (body === undefined) return 'not-yet'
+  const of1 = parseSessionResult(body)
+  // El primero corre las tres tandas: sin su SQ3 todavía faltan datos.
+  if (of1.length < MIN_ROWS || (of1.find((r) => r.position === 1)?.times[2] ?? null) === null) {
+    why(job.source, `clasificación sprint incompleta (${of1.length} autos)`)
+    return 'not-yet'
+  }
+  const [season, sprint] = await db.batch([
+    db.select().from(drivers).where(eq(drivers.season, job.season)),
+    roundResults(db, job, 'sprint'),
+  ])
+  const known = knownDrivers(season, sprint)
+  const numbers = new Set(known.map((d) => d.carNumber))
+  const unknown = of1.map((r) => r.carNumber).filter((n) => !numbers.has(n)).sort((a, b) => a - b)
+  if (unknown.length) {
+    why(job.source, `pilotos sin identificar (autos ${unknown.join(', ')})`)
+    return 'not-yet'
+  }
+  await queueParts(db, [`race:${job.season}:${job.round}`])
+  await saveResults(db, { drivers: [], constructors: [], results: sprintQualiRows(of1, job.season, job.round, known) })
+  return 'saved'
+}
+
+/**
+ * La clasificación sprint ya guardada, con el piloto y el equipo que dice el resultado de la sprint:
+ * antes se la cruzó con lo que había. Vacío si no hay, o si dos filas quedarían con el mismo piloto.
+ */
+async function correctedSprintQuali(db: Db, job: SessionJob, sprint: ResultRow[]): Promise<ResultRow[]> {
+  const stored = await roundResults(db, job, 'sprint_quali')
+  const byNumber = new Map(sprint.map((r) => [r.carNumber, r]))
+  const rows = stored.map((r) => {
+    const exact = byNumber.get(r.carNumber)
+    return exact ? { ...r, driverId: exact.driverId, constructorId: exact.constructorId } : r
+  })
+  return new Set(rows.map((r) => r.driverId)).size === rows.length ? rows : []
+}
+
 export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof fetch = fetch): Promise<Outcome> {
   if (job.dataset === 'calendar') return downloadCalendar(db, job.season, now, fetcher)
   if (job.dataset === 'quali-times') return downloadQualiTimes(db, job, fetcher)
+  if (job.dataset === 'sprint-quali') return downloadSprintQuali(db, job, fetcher)
   const page = `race:${job.season}:${job.round}`
 
-  if (job.dataset === 'grid') {
+  if (job.dataset === 'grid' || job.dataset === 'sprint-grid') {
+    const kind = job.dataset === 'grid' ? 'race' as const : 'sprint' as const
     const body = await get(job.source, `${OPENF1}/starting_grid?session_key=${job.sessionKey}`, fetcher)
     const grid = body === undefined ? [] : parseGrid(body)
     // Se guarda una sola vez y sale sin aclaración: a medias no sirve.
@@ -191,7 +236,7 @@ export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof f
       if (body !== undefined) why(job.source, `grilla incompleta (${grid.length} autos)`)
       return 'not-yet'
     }
-    await saveGrid(db, grid.map((g) => ({ ...g, season: job.season, round: job.round, kind: 'race', source: 'openf1' })))
+    await saveGrid(db, grid.map((g) => ({ ...g, season: job.season, round: job.round, kind, source: 'openf1' })))
     return 'saved'
   }
 
@@ -214,11 +259,13 @@ export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof f
     return saveTable(db, job, body)
   }
 
-  const parsed = job.dataset === 'quali' ? parseQualifying(body) : parseResults(body, 'race')
+  const parsed = job.dataset === 'quali' ? parseQualifying(body) : parseResults(body, job.dataset)
   checkRound(parsed.results, job)
   if (parsed.results.length < MIN_ROWS) return 'not-yet'
+  // En el mismo guardado que el resultado de la sprint: entran las dos o ninguna.
+  const corrected = job.dataset === 'sprint' ? await correctedSprintQuali(db, job, parsed.results) : []
   // Las partes van antes de guardar: si se corta en el medio, a lo sumo se rearma de más.
-  await queueParts(db, job.dataset === 'quali' ? [page] : [page, 'home', ...(await missingPages(db, job.season))])
-  await saveResults(db, parsed)
+  await queueParts(db, job.dataset === 'race' ? [page, 'home', ...(await missingPages(db, job.season))] : [page])
+  await saveResults(db, { ...parsed, results: [...parsed.results, ...corrected] })
   return 'saved'
 }
