@@ -27,6 +27,9 @@ const RESULT: Partial<Record<SessionKind, { type: NoticeType; kind: ResultKind }
   race: { type: 'race-result', kind: 'race' },
 }
 
+/** El resultado que deja de servir cuando empieza otra sesión del mismo fin de semana: llegaría tarde y confundiría. */
+const CUTOFF: Partial<Record<SessionKind, SessionKind>> = { sprint_quali: 'sprint', sprint: 'race' }
+
 type Tables = Pick<SeasonData, 'season' | 'results' | 'standings'>
 
 /** Una tabla cierra si es la anterior más lo repartido en la sprint y la carrera. En la ronda 1 no hay anterior: vale cero. */
@@ -88,9 +91,10 @@ export function decideNotices(input: {
       const due = timed.due(startsAt).getTime()
       if (now >= due && now <= due + GRACE_MS) add(timed.type, due)
     }
-    // Los de resultado no vencen.
+    // Los de resultado no vencen, salvo los de la sprint. Sin la sesión que corta, tampoco.
     const result = RESULT[kind]
-    if (result && now >= startsAt.getTime()) {
+    const cutoff = sessions.find((s) => s.season === season && s.round === round && s.kind === CUTOFF[kind])
+    if (result && now >= startsAt.getTime() && !(cutoff && now >= cutoff.startsAt.getTime())) {
       const key = `${season}:${round}:${result.kind}`
       // Pasada la espera, sale con lo que haya: solo los puestos.
       const waited = now >= startsAt.getTime() + TIMES_WAIT_MS
