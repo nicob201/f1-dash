@@ -9,7 +9,7 @@ import { championshipSnapshot } from './championship'
 import { statsSnapshot } from './stats'
 
 /** La de la última carrera corrida; sin ninguna, la del calendario más nuevo. */
-async function shownSeason(db: Db): Promise<number | null> {
+export async function shownSeason(db: Db): Promise<number | null> {
   const [run] = await db.select({ season: max(results.season) }).from(results).where(eq(results.kind, 'race'))
   if (run?.season != null) return run.season
   const [calendar] = await db.select({ season: max(races.season) }).from(races)

@@ -3,6 +3,8 @@ import { drizzle } from 'drizzle-orm/d1'
 import { saveCalendar, saveResults, saveStandings } from '../db/save'
 import { season2026 } from '../notices/__fixtures__/season'
 import { buildSnapshots } from '../snapshots/refresh'
+import calendar from '../sources/__fixtures__/calendar-2026.json'
+import of1Sessions from '../sources/__fixtures__/of1-sessions-2026.json'
 import constructors22 from '../sources/__fixtures__/constructorstandings-2026-22.json'
 import constructorsStale from '../sources/__fixtures__/constructorstandings-2026-22-stale.json'
 import drivers22 from '../sources/__fixtures__/driverstandings-2026-22.json'
@@ -169,5 +171,90 @@ describe('paradas', () => {
   it('si una página no llega, no se guarda ninguna', async () => {
     expect(await runDownload(db, job('pit-stops'), now, paged(429))).toBe('not-yet')
     expect(await count('pit_stops')).toBe(0)
+  })
+})
+
+describe('calendario', () => {
+  const JOB: Job = { source: 'jolpica', dataset: 'calendar', season: 2026 }
+  type Calendar = typeof calendar
+
+  /** Jolpica devuelve `body`; OpenF1, las sesiones o el status pedido. */
+  function sources(body: unknown, of1Status = 200) {
+    const urls: string[] = []
+    const fetcher = (async (url: string) => {
+      urls.push(String(url))
+      return String(url).includes('openf1')
+        ? new Response(JSON.stringify(of1Sessions), { status: of1Status })
+        : new Response(JSON.stringify(body))
+    }) as typeof fetch
+    return { fetcher, urls }
+  }
+  const sync = (body: unknown = calendar, j: Job = JOB, of1Status = 200) =>
+    runDownload(db, j, now, sources(body, of1Status).fetcher)
+  const changed = (edit: (races: Calendar['MRData']['RaceTable']['Races']) => void) => {
+    const copy = structuredClone(calendar)
+    edit(copy.MRData.RaceTable.Races)
+    return copy
+  }
+  const marked = (season = 2026) => count(`kv where key = 'clock:calendar:${season}'`)
+  const raceOf23 = () => env.DB.prepare("select starts_at, openf1_key from sessions where round = 23 and kind = 'race'")
+    .first<{ starts_at: number; openf1_key: number }>()
+  const pages = (rounds: number) => Array.from({ length: rounds }, (_, i) => `race:2026:${i + 1}`)
+
+  it('el mismo calendario no anota nada y marca la carga', async () => {
+    const s = sources(calendar)
+    expect(await runDownload(db, JOB, now, s.fetcher)).toBe('saved')
+    expect(s.urls[0]).toBe('https://api.jolpi.ca/ergast/f1/2026.json?limit=100')
+    expect(await queued()).toEqual([])
+    expect(await marked()).toBe(1)
+  })
+  it('pide las claves solo si faltan en los próximos 14 días', async () => {
+    const first = sources(calendar)
+    await runDownload(db, JOB, now, first.fetcher)
+    expect(first.urls[1]).toBe('https://api.openf1.org/v1/sessions?year=2026')
+    expect((await raceOf23())!.openf1_key).toBe(11436)
+    const second = sources(calendar)
+    await runDownload(db, JOB, now, second.fetcher)
+    expect(second.urls).toHaveLength(1)
+  })
+  it('sin OpenF1 guarda el calendario y no marca la carga', async () => {
+    const moved = changed((r) => { r[22]!.time = '14:00:00Z' })
+    expect(await sync(moved, JOB, 429)).toBe('not-yet')
+    expect((await raceOf23())!.starts_at).toBe(Date.parse('2026-12-06T14:00:00Z'))
+    expect(await marked()).toBe(0)
+  })
+  it('un horario nuevo anota inicio, campeonato, stats y las 23 páginas', async () => {
+    await sync()
+    await sync(changed((r) => { r[22]!.time = '14:00:00Z' }))
+    expect(await queued()).toEqual(['championship', 'home', 'stats', ...pages(23)].sort())
+    expect(await raceOf23()).toEqual({ starts_at: Date.parse('2026-12-06T14:00:00Z'), openf1_key: 11436 })
+  })
+  it('una ronda que sale pierde su página', async () => {
+    await buildSnapshots(db)
+    await sync(changed((r) => { r.pop() }))
+    expect(await count("kv where key = 'race:2026:23'")).toBe(0)
+    expect(await count("kv where key like 'race:2026:%'")).toBe(22)
+    expect(await queued()).toEqual(['championship', 'home', 'stats', ...pages(22)].sort())
+  })
+  it('el calendario siguiente solo anota el inicio', async () => {
+    const next = JSON.parse(JSON.stringify(calendar).replaceAll('2026-', '2027-').replaceAll('"season":"2026"', '"season":"2027"'))
+    expect(await sync(next, { ...JOB, season: 2027 })).toBe('saved')
+    expect(await count('races where season = 2027')).toBe(23)
+    expect(await queued()).toEqual(['home'])
+    expect(await marked(2027)).toBe(1)
+  })
+  it('sin publicar cuenta como carga y no borra nada', async () => {
+    expect(await sync({ MRData: { RaceTable: { Races: [] } } })).toBe('saved')
+    expect(await count('races where season = 2026')).toBe(23)
+    expect(await queued()).toEqual([])
+    expect(await marked()).toBe(1)
+  })
+  it('un calendario de otro año lanza', async () => {
+    await expect(sync(calendar, { ...JOB, season: 2027 })).rejects.toThrow('2027')
+    expect(await marked(2027)).toBe(0)
+  })
+  it('un 429 no marca la carga', async () => {
+    expect(await run(JOB, {}, 429)).toBe('not-yet')
+    expect(await marked()).toBe(0)
   })
 })

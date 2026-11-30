@@ -1,13 +1,15 @@
 // Una descarga del reloj: pide, valida, anota qué partes de la web cambian y guarda.
 // "Todavía no" se reintenta en el próximo turno; lo que lanza se le avisa al autor.
-import { and, eq, inArray, like } from 'drizzle-orm'
-import { saveGrid, savePitStops, saveResults, saveStandings, type Db } from '../db/save'
-import { kv, races, results, standings } from '../db/schema'
+import { and, eq, inArray, like, sql } from 'drizzle-orm'
+import { saveCalendar, saveGrid, savePitStops, saveResults, saveStandings, type Db } from '../db/save'
+import { kv, races, results, sessions, standings } from '../db/schema'
 import { tableAddsUp } from '../notices/decide'
+import { shownSeason } from '../snapshots/refresh'
 import { fetchAllPages, fetchJson, HttpError, NotReady } from '../sources/http'
-import { parsePitStops, parseQualifying, parseResults, parseStandings } from '../sources/jolpica'
-import { parseGrid } from '../sources/openf1'
-import { queueParts } from './state'
+import { parseCalendar, parsePitStops, parseQualifying, parseResults, parseStandings } from '../sources/jolpica'
+import { matchSessionKeys, parseGrid, parseSessions } from '../sources/openf1'
+import type { RaceRow, SessionRow } from '../types'
+import { markCalendarSynced, queueParts } from './state'
 import type { Job } from './plan'
 
 export type Outcome = 'saved' | 'not-yet'
@@ -21,6 +23,9 @@ const PATHS = {
 } as const
 /** Corren 22. Con menos de esto, la fuente publicó a medias: el aviso no se corrige después. */
 const MIN_ROWS = 18
+
+/** Las claves de OpenF1 solo hacen falta para lo que se viene. */
+const KEYS_AHEAD = 14 * 24 * 3_600_000
 
 class Unreachable extends Error {}
 
@@ -83,8 +88,64 @@ async function saveTable(db: Db, job: SessionJob, body: unknown): Promise<Outcom
   return 'saved'
 }
 
+/** Lo que la web muestra del calendario. Las claves de OpenF1 no se ven: no cuentan. */
+const shown = (raceRows: RaceRow[], sessionRows: SessionRow[]) =>
+  JSON.stringify([
+    raceRows.map((r) => JSON.stringify([r.round, r.name, r.circuit, r.circuitId, r.locality, r.country])).sort(),
+    sessionRows.map((s) => JSON.stringify([s.round, s.kind, s.startsAt.getTime()])).sort(),
+  ])
+
+/** Anota lo que cambia en la web y borra las páginas de las rondas que salieron. */
+async function calendarChanged(db: Db, season: number, raceRows: RaceRow[]): Promise<void> {
+  const current = await shownSeason(db)
+  // El año que viene todavía no se muestra: solo aparece en la cuenta regresiva del inicio.
+  if (current !== null && season > current) return queueParts(db, ['home'])
+  const pages = raceRows.map((r) => `race:${season}:${r.round}`)
+  await queueParts(db, ['home', 'championship', 'stats', ...pages])
+  await db.delete(kv)
+    .where(and(like(kv.key, `race:${season}:%`), sql`${kv.key} not in (select value from json_each(${JSON.stringify(pages)}))`))
+}
+
+async function downloadCalendar(db: Db, season: number, now: Date, fetcher: typeof fetch): Promise<Outcome> {
+  const body = await get('jolpica', `${JOLPICA}/${season}.json?limit=100`, fetcher)
+  if (body === undefined) return 'not-yet'
+  const calendar = parseCalendar(body)
+  if (calendar.races.some((r) => r.season !== season)) throw new Error(`El calendario recibido no es el de ${season}`)
+  // Vacío es un calendario sin publicar: cuenta como carga y no borra nada.
+  if (calendar.races.length === 0) {
+    await markCalendarSynced(db, season, now)
+    return 'saved'
+  }
+
+  const [storedRaces, storedSessions] = await db.batch([
+    db.select().from(races).where(eq(races.season, season)),
+    db.select().from(sessions).where(eq(sessions.season, season)),
+  ])
+  const keys = new Map(storedSessions.map((s) => [`${s.round}:${s.kind}`, s.openf1Key]))
+  let incoming = calendar.sessions.map((s) => ({ ...s, openf1Key: keys.get(`${s.round}:${s.kind}`) ?? null }))
+  const t = now.getTime()
+  const needsKeys = incoming.some(
+    (s) => s.openf1Key === null && s.startsAt.getTime() >= t && s.startsAt.getTime() <= t + KEYS_AHEAD,
+  )
+  let gotKeys = true
+  if (needsKeys) {
+    const of1 = await get('openf1', `${OPENF1}/sessions?year=${season}`, fetcher)
+    if (of1 === undefined) gotKeys = false
+    else incoming = matchSessionKeys(calendar.sessions, parseSessions(of1))
+  }
+
+  if (shown(storedRaces, storedSessions) !== shown(calendar.races, calendar.sessions)) {
+    await calendarChanged(db, season, calendar.races)
+  }
+  await saveCalendar(db, calendar.races, incoming)
+  // Sin las claves no se da por cargado: se reintenta en 10 minutos.
+  if (!gotKeys) return 'not-yet'
+  await markCalendarSynced(db, season, now)
+  return 'saved'
+}
+
 export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof fetch = fetch): Promise<Outcome> {
-  if (job.dataset === 'calendar') throw new Error('no implementado')
+  if (job.dataset === 'calendar') return downloadCalendar(db, job.season, now, fetcher)
   const page = `race:${job.season}:${job.round}`
 
   if (job.dataset === 'grid') {
