@@ -117,7 +117,7 @@ Van a `ADMIN_CHAT_ID` por privado, sin secretos ni URLs con el token. Para no re
 - Si Cloudflare corta una ejecución por CPU, esa ejecución no puede avisar. Con una parte de la web sí se nota después: si ya lleva 3 intentos, se avisa antes de volver a armarla, una vez por día y por parte. Lo demás se ve en los logs.
 - Si la base está caída no se puede reclamar la alerta: sale igual, solo en el minuto en punto.
 - En las tablas, el aviso de atraso aclara que pueden haber llegado y no cerrar, por ejemplo por una sanción.
-- La ejecución nunca termina con una excepción sin atrapar, y cada una que hace algo deja una línea de resumen en el log.
+- La ejecución nunca termina con una excepción sin atrapar, y cada una que hace algo deja una línea de resumen en el log. Si el cron no puede llamar al reloj (§12), la alerta la manda el cron, con el mismo cupo de una por hora; el minuto siguiente se reintenta.
 
 ## 9. Cómo se prueba
 

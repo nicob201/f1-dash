@@ -21,8 +21,8 @@ beforeEach(async () => {
   await queueParts(db, ['home'])
 })
 
-const scheduled = (bindings = env as never) =>
-  worker.scheduled({ scheduledTime: AT, cron: '* * * * *', noRetry() {} }, bindings)
+const scheduled = (bindings = env as never, at = AT) =>
+  worker.scheduled({ scheduledTime: at, cron: '* * * * *', noRetry() {} }, bindings)
 const homes = () => env.DB.prepare("select count(*) n from kv where key = 'home'").first<number>('n')
 
 it('los tests no ven los chats de verdad', () => {
@@ -51,4 +51,37 @@ it('el reloj corre dentro del Durable Object', async () => {
 it('de punta a punta, el cron hace el trabajo', async () => {
   await scheduled()
   expect(await homes()).toBe(1)
+})
+
+describe('si el cron no puede llamar al reloj', () => {
+  const sent: { chat_id: string; text: string }[] = []
+  beforeEach(() => {
+    sent.length = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      sent.push(JSON.parse(String(init!.body)))
+      return Response.json({ ok: true })
+    })
+  })
+  afterEach(() => void vi.restoreAllMocks())
+
+  /** Las alertas salen desde adentro del reloj: si no responde, las tiene que mandar el cron. */
+  const down = (get: () => unknown = () => ({ run: async () => { throw new Error('internal error; reference = abc') } })) =>
+    ({ ...env, ADMIN_CHAT_ID: '1', CLOCK: { idFromName: (n: string) => n, get } }) as never
+
+  it('no lanza y avisa al autor', async () => {
+    await expect(scheduled(down())).resolves.toBeUndefined()
+    expect(sent).toEqual([expect.objectContaining({
+      chat_id: '1', text: '⚠️ El reloj falló: no se pudo llamar al reloj: internal error; reference = abc',
+    })])
+  })
+  it('también si falla antes de llamarlo', async () => {
+    await scheduled(down(() => { throw new Error('sin objeto') }))
+    expect(sent).toHaveLength(1)
+  })
+  it('como mucho una alerta por hora', async () => {
+    for (const minutes of [0, 1, 59]) await scheduled(down(), AT + minutes * 60_000)
+    expect(sent).toHaveLength(1)
+    await scheduled(down(), AT + 60 * 60_000)
+    expect(sent).toHaveLength(2)
+  })
 })
