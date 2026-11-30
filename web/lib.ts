@@ -85,6 +85,9 @@ export function spreadLabels(ys: number[], gap: number, max: number): number[] {
 export const formatAverage = (v: number | null): string => (v === null ? '—' : v.toFixed(1).replace('.', ','))
 export const formatGained = (v: number): string => (v > 0 ? `+${v}` : String(v))
 
+export const chartNote = (lines: { dashed: boolean }[]): string =>
+  `Ronda en el eje horizontal. Los cinco primeros, en color${lines.some((l) => l.dashed) ? '; el compañero de equipo, punteado' : ''}.`
+
 /**
  * El `d` de una línea del gráfico. Un null corta la línea; un punto suelto va como segmento de largo cero,
  * que el extremo redondeado dibuja como un punto (un `M` solo no se ve).

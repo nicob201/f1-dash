@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import type { DriverRef, Duel, Kpis, StatsSnapshot, TitleRace } from '../../src/snapshots/types'
 import { formatAverage, formatGained } from '../lib'
-import { Async, DriverTag, NotFound, RIGHT, Section, useJson, useTitle, type Column } from '../ui'
+import { Async, DriverTag, NoData, RIGHT, Section, useJson, useTitle, type Column } from '../ui'
 
 const H2 = ({ children }: { children: ReactNode }) => <h2 className="title-gp mb-3 text-3xl">{children}</h2>
 
@@ -35,6 +35,9 @@ function TitleBlock<T extends { color: string; points: number }>({ heading, race
     </div>
   )
 }
+
+/** En el celular las tablas no entran: al desplazarlas, el nombre queda a la vista. */
+const STICKY = 'sticky left-0 bg-carbon'
 
 const kpis = <T extends Kpis>(): Column<T>[] => [
   { head: 'Victorias', cell: (r) => r.wins, className: RIGHT },
@@ -119,7 +122,7 @@ function Detail({ s }: { s: StatsSnapshot }) {
         title="Pilotos"
         rows={s.drivers}
         rowKey={(r) => r.name}
-        columns={[{ head: 'Piloto', cell: (r) => <DriverTag color={r.color} label={r.code} title={`${r.name}, ${r.team}`} /> }, ...kpis()]}
+        columns={[{ head: 'Piloto', className: STICKY, cell: (r) => <DriverTag color={r.color} label={r.code} title={`${r.name}, ${r.team}`} /> }, ...kpis()]}
       >
         <Notes />
       </Section>
@@ -128,7 +131,7 @@ function Detail({ s }: { s: StatsSnapshot }) {
         title="Equipos"
         rows={s.teams}
         rowKey={(r) => r.team}
-        columns={[{ head: 'Equipo', cell: (r) => <DriverTag color={r.color} label={r.team} /> }, ...kpis()]}
+        columns={[{ head: 'Equipo', className: STICKY, cell: (r) => <DriverTag color={r.color} label={r.team} /> }, ...kpis()]}
       >
         <Notes />
       </Section>
@@ -150,7 +153,7 @@ export function Stats() {
   useTitle('Stats')
   const [state, retry] = useJson<StatsSnapshot>('/api/stats')
   return (
-    <Async state={state} retry={retry} missing={<NotFound text="Todavía no hay datos cargados." />}>
+    <Async state={state} retry={retry} missing={<NoData title="Stats" />}>
       {(s) => <Detail s={s} />}
     </Async>
   )

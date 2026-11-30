@@ -7,7 +7,7 @@ Proyecto de un fan. No es un sitio oficial de la Fórmula 1. Datos: Jolpica y Op
 - Diseño: `docs/2026-11-25-f1-dash-design.md`
 - Planes: `docs/superpowers/plans/`
 
-**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado, la web está completa y el reloj (descarga de datos, avisos en el canal y actualización de la web) está construido, sin la sprint. Falta desplegarlo y probarlo en el GP de Abu Dabi.
+**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado, la web está completa y el reloj (descarga de datos, avisos en el canal y actualización de la web) está desplegado, sin la sprint. Falta probarlo en vivo con el GP de Abu Dabi. El canal por ahora es privado, para probarlo con pocas personas.
 
 ## Comandos
 
@@ -40,7 +40,7 @@ npm run deploy                                      # compila y despliega
 
 Desplegar siempre con `npm run deploy`: `wrangler deploy` a secas publica el último build. `dist/` tiene una copia de `.dev.vars` y está ignorado por git.
 
-Los secretos del Worker (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`) se cargan con `npx wrangler secret put`. Para que `/start` muestre la web, `WEB_URL` va como secreto (`npx wrangler secret put WEB_URL`), así la dirección no queda en el repo. Para el canal, `CHANNEL_LINK` en `vars` de `wrangler.jsonc` (lo cargado solo en el panel de Cloudflare lo borra el próximo deploy). `CHANNEL_LINK` también muestra el botón de Telegram en la web: `@canal` o un enlace `https://t.me/…`.
+Los secretos del Worker (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`) se cargan con `npx wrangler secret put`. Para que `/start` muestre la web, `WEB_URL` va como secreto (`npx wrangler secret put WEB_URL`), así la dirección no queda en el repo. Para el canal, `CHANNEL_LINK` en `vars` de `wrangler.jsonc` (lo cargado solo en el panel de Cloudflare lo borra el próximo deploy). `CHANNEL_LINK` también muestra el botón de Telegram en la web: `@canal` o un enlace `https://t.me/…`. Mientras el canal sea privado conviene no cargarlo: con un enlace de invitación, cualquiera que entre a la web podría sumarse.
 
 Para enviar, `.dev.vars` (ignorado por git) necesita `TELEGRAM_BOT_TOKEN` y `ADMIN_CHAT_ID`. `--enviar` se niega a mandar a un canal o grupo.
 
@@ -53,7 +53,7 @@ Un cron por minuto, que le pasa la hora a un Durable Object (`Clock`): ahí el p
 - `NOTIFY_FROM` (en `vars`): solo hay avisos de sesiones desde esa fecha.
 - `CHANNEL_ID` y `ADMIN_CHAT_ID` van como secretos (`npx wrangler secret put`). Sin `CHANNEL_ID` no se publica nada; sin `ADMIN_CHAT_ID`, las alertas solo quedan en el log. El bot tiene que ser administrador del canal.
 - Para frenar los avisos, `npx wrangler secret delete CHANNEL_ID`. Para apagar el reloj, dejar `"triggers": { "crons": [] }` en `wrangler.jsonc` y desplegar. Sacar la línea no alcanza: Cloudflare conserva el cron anterior.
-- `npx wrangler tail` muestra una línea `reloj …` por cada ejecución que hizo algo.
+- `npx wrangler tail` muestra una línea `reloj …` por cada ejecución que hizo algo. Cuando un dato de OpenF1 todavía no está, otra línea `openf1 not-yet: …` dice el motivo.
 - Los avisos ya mandados están en la tabla `notices`. Para volver a mandar uno dudoso, borrar su fila mientras todavía le toque salir; para saltear uno, insertarla.
 - Si Jolpica publica la clasificación sin tiempos, los completa con OpenF1; el aviso los espera hasta 6 h. **Ojo:** `npm run seed` vuelve a guardar lo de Jolpica y borra esos tiempos.
 - Todavía no descarga la sprint: hay que sumarla antes de la temporada 2027.

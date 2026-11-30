@@ -1,7 +1,7 @@
 // Las dos tablas completas y el gráfico de puntos fecha a fecha.
 import type { ChampionshipSnapshot } from '../../src/snapshots/types'
-import { linePath, spreadLabels } from '../lib'
-import { Async, DriverTag, NotFound, PositionChip, RIGHT, Section, useJson, useTitle, WIDE } from '../ui'
+import { chartNote, linePath, spreadLabels } from '../lib'
+import { Async, DriverTag, NoData, PositionChip, RIGHT, Section, useJson, useTitle, WIDE } from '../ui'
 
 type Chart = ChampionshipSnapshot['chart']
 const last = (points: (number | null)[]) => points.findLast((p) => p !== null) ?? 0
@@ -84,7 +84,7 @@ function Detail({ c }: { c: ChampionshipSnapshot }) {
       <section className="mt-9">
         <h2 className="title-gp mb-2 text-3xl">Puntos fecha a fecha</h2>
         <PointsChart chart={c.chart} season={c.season} />
-        <p className="text-xs text-muted">Ronda en el eje horizontal. Los cinco primeros, en color; el compañero de equipo, punteado.</p>
+        <p className="text-xs text-muted">{chartNote(c.chart.lines)}</p>
       </section>
 
       <div className="lg:grid lg:grid-cols-[3fr_2fr] lg:gap-10">
@@ -116,7 +116,7 @@ export function Championship() {
   useTitle('Campeonato')
   const [state, retry] = useJson<ChampionshipSnapshot>('/api/championship')
   return (
-    <Async state={state} retry={retry} missing={<NotFound text="Todavía no hay datos cargados." />}>
+    <Async state={state} retry={retry} missing={<NoData title="Campeonato" />}>
       {(c) => <Detail c={c} />}
     </Async>
   )

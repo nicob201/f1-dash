@@ -8,7 +8,7 @@ import { Race } from './pages/Race'
 import { Races } from './pages/Races'
 import { Stats } from './pages/Stats'
 import { usePathname } from './router'
-import { Async, Link, NotFound, useJson, type Fetched } from './ui'
+import { Async, Link, NoData, NotFound, useJson, type Fetched } from './ui'
 
 function Nav({ route }: { route: Route }) {
   const items = [
@@ -98,7 +98,7 @@ function Page({ route, home, retry }: { route: Route; home: Fetched<HomeResponse
   if (route.page === 'stats') return <Stats />
   const Screen = route.page === 'home' ? Home : Races
   return (
-    <Async state={home} retry={retry} missing={<NotFound text="Todavía no hay datos cargados." />}>
+    <Async state={home} retry={retry} missing={<NoData title={route.page === 'races' ? 'Carreras' : undefined} />}>
       {({ snapshot }) => <Screen home={snapshot} />}
     </Async>
   )

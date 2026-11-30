@@ -116,16 +116,24 @@ export const LoadError = ({ retry }: { retry: () => void }) => (
   </Message>
 )
 
-export function NotFound({ text = 'No encontramos esa página.' }: { text?: string }) {
-  useTitle('No encontrada')
-  return (
+const BackHome = ({ text }: { text: string }) => (
   <Message>
     <p>{text}</p>
     <Link href="/" className="mt-4 inline-block font-bold text-ink underline">
       Volver al inicio
     </Link>
   </Message>
-  )
+)
+
+export function NotFound() {
+  useTitle('No encontrada')
+  return <BackHome text="No encontramos esa página." />
+}
+
+/** La pantalla existe pero no tiene datos: la pestaña conserva su nombre. */
+export function NoData({ title }: { title?: string }) {
+  useTitle(title)
+  return <BackHome text="Todavía no hay datos cargados." />
 }
 
 /** Los tres estados de un pedido; con los datos, `children`. */

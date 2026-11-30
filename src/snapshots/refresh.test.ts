@@ -80,6 +80,12 @@ it('sin tablas no hay campeonato ni stats', async () => {
   const keys = await env.DB.prepare("select count(*) n from kv where key in ('championship', 'stats')").first<number>('n')
   expect(keys).toBe(0)
 })
+it.each(['championship', 'stats'])('sin tablas, el %s guardado se conserva', async (key) => {
+  await saveCalendar2027()
+  await env.DB.prepare('insert into kv (key, value) values (?, ?)').bind(key, '{"season":2026}').run()
+  await buildSnapshots(db)
+  expect(await read(key)).toEqual({ season: 2026 })
+})
 it('sin carreras corridas usa el calendario más nuevo', async () => {
   await saveCalendar2027()
   await buildSnapshots(db)

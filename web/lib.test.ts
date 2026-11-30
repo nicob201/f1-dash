@@ -1,6 +1,6 @@
 import { season2026 } from '../src/notices/__fixtures__/season'
 import { homeSnapshot, raceSnapshot } from '../src/snapshots/build'
-import { channelUrl, countdown, formatAverage, formatGained, linePath, loadJson, matchRoute, nextRace, resultPending, spreadLabels, trackFacts } from './lib'
+import { channelUrl, chartNote, countdown, formatAverage, formatGained, linePath, loadJson, matchRoute, nextRace, resultPending, spreadLabels, trackFacts } from './lib'
 
 const d = season2026()
 const NONE = { season: 2027, races: [], sessions: [] }
@@ -105,6 +105,11 @@ it('el promedio va con coma y un decimal, y sin llegadas es una raya', () => {
 })
 it('las posiciones ganadas llevan signo', () => {
   expect([formatGained(14), formatGained(0), formatGained(-3)]).toEqual(['+14', '0', '-3'])
+})
+
+it('la nota del gráfico habla del punteado solo si hay una línea punteada', () => {
+  expect(chartNote([{ dashed: false }, { dashed: true }])).toBe('Ronda en el eje horizontal. Los cinco primeros, en color; el compañero de equipo, punteado.')
+  expect(chartNote([{ dashed: false }])).toBe('Ronda en el eje horizontal. Los cinco primeros, en color.')
 })
 
 describe('linePath', () => {
