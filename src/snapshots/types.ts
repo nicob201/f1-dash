@@ -44,6 +44,8 @@ export type RaceSnapshot = RaceInfo & {
   fastest: FastestLap | null
   sprint: ResultLine[]
   quali: QualiLine[]
+  /** Falta en las páginas guardadas antes de tenerla. */
+  sprintQuali?: QualiLine[]
   pits: PitLine[]
 }
 
