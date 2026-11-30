@@ -328,4 +328,41 @@ describe('tiempos de la clasificación desde OpenF1', () => {
     await jolpicaWithoutTimes()
     expect(await run(TIMES, {}, status)).toBe('not-yet')
   })
+
+  describe('deja en los logs el motivo del todavía no', () => {
+    afterEach(() => { vi.restoreAllMocks() })
+    /** Lo que se escribe en los logs mientras corre `j`. */
+    async function logged(j: Job, fetcher: typeof fetch) {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      expect(await runDownload(db, j, now, fetcher)).toBe('not-yet')
+      return log.mock.calls.map((c) => c.join(' '))
+    }
+    const URL_TIMES = 'https://api.openf1.org/v1/session_result?session_key=11424'
+
+    it.each([401, 404, 429, 503])('el HTTP %i', async (status) => {
+      expect(await logged(TIMES, source({}, status).fetcher)).toEqual([`openf1 not-yet: HTTP ${status} en ${URL_TIMES}`])
+    })
+    it('el tiempo agotado', async () => {
+      const down = (async () => { throw new DOMException('The operation timed out', 'TimeoutError') }) as typeof fetch
+      expect(await logged(TIMES, down)).toEqual(['openf1 not-yet: sin respuesta: The operation timed out'])
+    })
+    it('la respuesta cortada', async () => {
+      const cut = (async () => new Response(new ReadableStream({
+        start(c) { c.error(new DOMException('The operation timed out', 'TimeoutError')) },
+      }))) as typeof fetch
+      expect(await logged(TIMES, cut)).toEqual([`openf1 not-yet: Respuesta cortada en ${URL_TIMES}: The operation timed out`])
+    })
+    it('los tiempos incompletos, con cuántos autos llegaron', async () => {
+      await jolpicaWithoutTimes()
+      expect(await logged(TIMES, source(of1Quali.slice(0, 17)).fetcher))
+        .toEqual(['openf1 not-yet: tiempos incompletos (17 autos)'])
+    })
+    it('la grilla incompleta, con cuántos autos llegaron', async () => {
+      expect(await logged(GRID, source(grid22.slice(0, 17)).fetcher))
+        .toEqual(['openf1 not-yet: grilla incompleta (17 autos)'])
+    })
+    it('lo de Jolpica no se anota: su 429 es de todos los turnos', async () => {
+      expect(await logged(job('race'), source({}, 429).fetcher)).toEqual([])
+    })
+  })
 })

@@ -1,6 +1,7 @@
 // Una descarga del reloj: pide, valida, anota qué partes de la web cambian y guarda.
 // "Todavía no" se reintenta en el próximo turno; lo que lanza se le avisa al autor.
 import { and, eq, inArray, like, sql } from 'drizzle-orm'
+import { cause } from '../app'
 import { saveCalendar, saveGrid, savePitStops, saveResults, saveStandings, type Db } from '../db/save'
 import { kv, races, results, sessions, standings } from '../db/schema'
 import { tableAddsUp } from '../notices/decide'
@@ -29,30 +30,39 @@ const KEYS_AHEAD = 14 * 24 * 3_600_000
 
 class Unreachable extends Error {}
 
+/** Un "todavía no" no alerta: sin el motivo en los logs solo se puede adivinar. Solo OpenF1: Jolpica da 429 seguido. */
+function why(source: Job['source'], reason: string): void {
+  if (source === 'openf1') console.log(`openf1 not-yet: ${reason}`)
+}
+
 /** `undefined` es "todavía no". */
 async function attempt<T>(source: Job['source'], fetcher: typeof fetch, work: (f: typeof fetch) => Promise<T>): Promise<T | undefined> {
   // Lo que lanza el fetcher (tiempo agotado, red) no es lo mismo que un error nuestro al leer la respuesta.
   const reaching: typeof fetch = async (url, init) => {
     try {
       return await fetcher(url, init)
-    } catch (cause) {
-      throw new Unreachable('sin respuesta', { cause })
+    } catch (error) {
+      throw new Unreachable('sin respuesta', { cause: error })
     }
   }
   try {
     return await work(reaching)
   } catch (e) {
-    if (e instanceof Unreachable || e instanceof NotReady) return undefined
     // OpenF1 responde 401 mientras hay una sesión en vivo.
-    if (e instanceof HttpError && (e.status >= 500 || (source === 'openf1' && e.status === 401))) return undefined
-    throw e
+    const waits = e instanceof Unreachable || e instanceof NotReady
+      || (e instanceof HttpError && (e.status >= 500 || (source === 'openf1' && e.status === 401)))
+    if (!waits) throw e
+    why(source, e.cause ? `${e.message}: ${cause(e)}` : e.message)
+    return undefined
   }
 }
 
 const get = (source: Job['source'], url: string, fetcher: typeof fetch) =>
   attempt(source, fetcher, async (f) => {
     const res = await fetchJson(url, f)
-    return res.kind === 'ok' ? res.body : undefined
+    if (res.kind === 'ok') return res.body
+    why(source, `HTTP ${res.kind === 'missing' ? 404 : 429} en ${url}`)
+    return undefined
   })
 
 function checkRound(rows: { season: number; round: number }[], job: SessionJob): void {
@@ -158,7 +168,10 @@ async function downloadQualiTimes(db: Db, job: SessionJob & { source: 'openf1' }
     return { ...r, q1: formatLap(q1), q2: formatLap(q2), q3: formatLap(q3) }
   })
   // El primero corre las tres tandas: sin su Q3 todavía faltan datos. Y se completan una sola vez.
-  if (of1.length < MIN_ROWS || !rows.find((r) => r.position === 1)?.q3) return 'not-yet'
+  if (of1.length < MIN_ROWS || !rows.find((r) => r.position === 1)?.q3) {
+    why(job.source, `tiempos incompletos (${of1.length} autos)`)
+    return 'not-yet'
+  }
   await queueParts(db, [`race:${job.season}:${job.round}`])
   await saveResults(db, { drivers: [], constructors: [], results: rows })
   return 'saved'
@@ -173,7 +186,11 @@ export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof f
     const body = await get(job.source, `${OPENF1}/starting_grid?session_key=${job.sessionKey}`, fetcher)
     const grid = body === undefined ? [] : parseGrid(body)
     // Se guarda una sola vez y sale sin aclaración: a medias no sirve.
-    if (grid.length < MIN_ROWS) return 'not-yet'
+    if (grid.length < MIN_ROWS) {
+      // Sin respuesta, el motivo ya quedó anotado.
+      if (body !== undefined) why(job.source, `grilla incompleta (${grid.length} autos)`)
+      return 'not-yet'
+    }
     await saveGrid(db, grid.map((g) => ({ ...g, season: job.season, round: job.round, kind: 'race', source: 'openf1' })))
     return 'saved'
   }
