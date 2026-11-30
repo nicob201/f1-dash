@@ -48,7 +48,7 @@ Para enviar, `.dev.vars` (ignorado por git) necesita `TELEGRAM_BOT_TOKEN` y `ADM
 
 ## El reloj
 
-Un cron por minuto. Cada ejecución hace una sola clase de trabajo: manda un aviso, hace las descargas que toquen o rearma una parte de la web. El detalle está en `docs/superpowers/specs/2026-11-30-reloj-design.md`.
+Un cron por minuto, que le pasa la hora a un Durable Object (`Clock`): ahí el plan gratis no corta a los 10 ms de CPU (medido el 2026-11-30). Cada ejecución hace una sola clase de trabajo: manda un aviso, hace las descargas que toquen o rearma una parte de la web. El detalle está en `docs/superpowers/specs/2026-11-30-reloj-design.md`.
 
 - `NOTIFY_FROM` (en `vars`): solo hay avisos de sesiones desde esa fecha.
 - `CHANNEL_ID` y `ADMIN_CHAT_ID` van como secretos (`npx wrangler secret put`). Sin `CHANNEL_ID` no se publica nada; sin `ADMIN_CHAT_ID`, las alertas solo quedan en el log. El bot tiene que ser administrador del canal.

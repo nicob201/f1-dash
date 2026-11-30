@@ -27,7 +27,7 @@ Que el canal publique los avisos y la web se actualice sin que nadie corra nada 
 - GitHub Actions y el plan pago.
 - La clasificación desde OpenF1. El Worker de medición la puede medir en Abu Dabi, como cambio aparte.
 
-**Restricciones:** plan gratis de Cloudflare (10 ms de CPU por ejecución, 50 pedidos externos y los cupos diarios de D1). El repo es público: ningún id de chat ni secreto se commitea.
+**Restricciones:** plan gratis de Cloudflare (10 ms de CPU por ejecución de un Worker; ver §12, 50 pedidos externos y los cupos diarios de D1). El repo es público: ningún id de chat ni secreto se commitea.
 
 ## 3. Enfoques
 
@@ -139,3 +139,18 @@ El Worker de medición sigue hasta después de Abu Dabi. Si el reloj recibe much
 ## 11. Queda al builder
 
 Nombres y estructura de archivos, la forma exacta de las tablas nuevas y de dónde se guarda la hora de la última carga del calendario, las consultas de cada parte, los textos de las alertas y cómo se arma el ensayo.
+
+## 12. Dónde corre (agregado el 2026-11-30, tras medir en producción)
+
+**Lo medido con el reloj en un Worker común:** 25 a 54 ms de CPU por parte de la web, 25 ms la carga del calendario y 6 a 22 ms las ejecuciones sin trabajo. Todas terminaron `ok`, pero el límite es de 10 ms y Cloudflare solo tolera excesos ocasionales. En local, en caliente, eran 2,7 ms sin trabajo y 4 a 8 ms por parte: casi todo es consultar D1.
+
+**Decisión** *(autor: nada pago)*: `tick` corre dentro de un único Durable Object SQLite (`Clock`), y el cron solo le pasa la hora programada. La lógica, la base y los secretos no cambian. No usa el almacenamiento del objeto.
+
+**Enfoques:**
+- **A. Durable Object (elegido).** Cambio chico y mucho margen.
+- B. Reemplazar Drizzle por SQL directo. Baja la CPU, pero no había cómo asegurar que alcanzara.
+- C. Plan pago. Descartado por el autor.
+
+**Cómo se verificó:** la documentación de Cloudflare se contradice (la de Durable Objects da 30 s sin distinguir planes y remite a la de Workers, que dice 10 ms en el gratis). Con un Worker descartable en la cuenta del autor: en el objeto, 250 ejecuciones de unos 115 ms y 40 de unos 575 ms respondieron todas bien; la carga de 115 ms en un Worker común dio 250 de 250 cortadas (`exceededCpu`). Es lo observado ese día: si Cloudflare cambia, se ve como `exceededCpu` en los logs y la alerta de las partes atascadas (§8).
+
+La web y el bot siguen en el Worker común. Trabajo por partes, una clase de trabajo por ejecución y reintentos cada 5 minutos quedan como están.
