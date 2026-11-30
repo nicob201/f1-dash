@@ -1,5 +1,5 @@
 // Lo que el reloj lee y anota en D1. Corre cada minuto: nunca lee la temporada entera.
-import { and, asc, eq, gte, inArray, like, lte, sql } from 'drizzle-orm'
+import { and, asc, eq, gte, inArray, like, lt, lte, sql } from 'drizzle-orm'
 import type { Db } from '../db/save'
 import { grids, kv, notices, pending, pitStops, results, sessions, standings } from '../db/schema'
 import type { SeasonData } from '../notices/data'
@@ -11,6 +11,8 @@ const HOUR = 3_600_000
 const BEHIND = 72 * HOUR
 const AHEAD = 48 * HOUR
 const SENT_DAYS = 7 * 24 * HOUR
+/** Un reclamo de hace un mes ya no puede repetir nada: las sesiones se abandonan a las 72 horas. */
+const KEEP = 30 * 24 * HOUR
 const CALENDAR_KEY = 'clock:calendar:'
 
 export type ClockState = {
@@ -74,26 +76,35 @@ export async function release(db: Db, key: string): Promise<void> {
   await db.delete(notices).where(eq(notices.key, key))
 }
 
-/** Volver a anotar una parte no le borra los intentos. */
+/** Volver a anotar una parte le reinicia los intentos: si se estaba armando, ya no se da por hecha. */
 export async function queueParts(db: Db, parts: string[]): Promise<void> {
-  // La lista va en un solo parámetro: D1 admite 100 por query.
   if (parts.length === 0) return
-  await db.run(sql`insert or ignore into ${pending} (part) select value from json_each(${JSON.stringify(parts)})`)
+  // La lista va en un solo parámetro: D1 admite 100 por query. El `where true` lo pide SQLite antes de `on conflict`.
+  await db.run(sql`insert into ${pending} (part) select value from json_each(${JSON.stringify(parts)}) where true
+    on conflict (part) do update set tries = 0`)
 }
+
+export type Taken = { part: string; tries: number }
 
 /** La de menos intentos y, entre iguales, la más vieja. El intento se suma antes de armarla: si corta, pasa atrás. */
-export async function takePart(db: Db): Promise<string | null> {
+export async function takePart(db: Db): Promise<Taken | null> {
   const [next] = await db.select().from(pending).orderBy(asc(pending.tries), sql`rowid`).limit(1)
   if (!next) return null
-  await db.update(pending).set({ tries: next.tries + 1 }).where(eq(pending.part, next.part))
-  return next.part
+  const tries = next.tries + 1
+  await db.update(pending).set({ tries }).where(eq(pending.part, next.part))
+  return { part: next.part, tries }
 }
 
-export async function donePart(db: Db, part: string): Promise<void> {
-  await db.delete(pending).where(eq(pending.part, part))
+/** Si mientras tanto se volvió a anotar, queda pendiente: se armó con datos viejos. */
+export async function donePart(db: Db, { part, tries }: Taken): Promise<void> {
+  await db.delete(pending).where(and(eq(pending.part, part), eq(pending.tries, tries)))
 }
 
+/** Se llama una vez por día y por calendario: de paso limpia los reclamos viejos. */
 export async function markCalendarSynced(db: Db, season: number, now: Date): Promise<void> {
   const value = String(now.getTime())
-  await db.insert(kv).values({ key: `${CALENDAR_KEY}${season}`, value }).onConflictDoUpdate({ target: kv.key, set: { value } })
+  await db.batch([
+    db.insert(kv).values({ key: `${CALENDAR_KEY}${season}`, value }).onConflictDoUpdate({ target: kv.key, set: { value } }),
+    db.delete(notices).where(lt(notices.claimedAt, new Date(now.getTime() - KEEP))),
+  ])
 }

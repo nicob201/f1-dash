@@ -23,6 +23,18 @@ const NAMES: Record<Late['dataset'], string> = {
   'standings-constructors': 'la tabla de constructores',
 }
 
+/** Con tantos intentos encima, algo la corta o la hace fallar. */
+const STUCK = 3
+
+function lateText({ dataset, round }: Late): string {
+  const what = `${NAMES[dataset]} de la ronda ${round}`
+  const retry = 'Sigo probando cada 30 min.'
+  // Una tabla puede haber llegado y no cerrar: pasa mientras es la vieja, o por una sanción de puntos.
+  return dataset.startsWith('standings')
+    ? `⏳ Pasaron 6 h y ${what} no llegó o no cierra con el resultado. ${retry} Si hubo una sanción de puntos, hay que resolverlo a mano.`
+    : `⏳ Pasaron 6 h y no llegó ${what}. ${retry}`
+}
+
 const label = (j: Job) => `${j.dataset} ${j.season}${'round' in j ? `:${j.round}` : ''}`
 
 /** Nunca lanza. Devuelve la línea de resumen, o null si no hubo nada que hacer. */
@@ -61,12 +73,17 @@ export async function tick(env: ClockEnv, now: Date, fetcher: typeof fetch = fet
     }
 
     if (jobs.length === 0) {
-      let part: string | null = null
       await step('parte', async () => {
-        part = await takePart(db)
-        if (part === null) return
+        const taken = await takePart(db)
+        if (!taken) return
+        const { part, tries } = taken
+        // Se avisa antes de armarla: si la CPU la corta, después ya no se puede.
+        if (tries > STUCK) {
+          const text = `⚠️ La parte «${part}» de la web no se pudo armar en ${STUCK} intentos. Si no hay otra alerta, puede ser el límite de CPU. Respaldo: npm run snapshots -- --remote`
+          await alertOnce(env, `alert:part:${part}:${now.toISOString().slice(0, 10)}`, text, now, fetcher)
+        }
         await buildPart(db, part)
-        await donePart(db, part)
+        await donePart(db, taken)
         done.push(`parte ${part}`)
       })
     }
@@ -75,8 +92,8 @@ export async function tick(env: ClockEnv, now: Date, fetcher: typeof fetch = fet
       .map((l) => ({ ...l, key: `alert:late:${l.season}:${l.round}:${l.dataset}` }))
       .find((l) => !state.sent.has(l.key))
     if (missing) {
-      const text = `⏳ Pasaron 6 h y no llegó ${NAMES[missing.dataset]} de la ronda ${missing.round}. Sigo probando cada 30 min.`
-      await alertOnce(env, missing.key, text, now, fetcher)
+      done.push(`atraso ${missing.dataset} ${missing.season}:${missing.round}`)
+      await alertOnce(env, missing.key, lateText(missing), now, fetcher)
     }
   } catch (e) {
     done.push('error')

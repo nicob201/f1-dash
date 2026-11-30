@@ -45,9 +45,9 @@ Un cron por minuto (`* * * * *`). La hora es la programada del cron. Cada ejecuc
 2. **Descargas**, si toca alguna: como mucho una de Jolpica y una de OpenF1.
 3. **Una parte de la web**, si hay pendientes.
 
-Así los avisos nunca esperan a la web y no se suman costos de CPU en una misma ejecución. Si no hay nada, termina.
+Así los avisos nunca esperan a la web y, salvo cuando uno falla, no se suman costos de CPU en una misma ejecución. Si no hay nada, termina.
 
-Un aviso fallido no frena el resto *(autor, 2026-11-30, al aprobar el plan)*: si Telegram lo rechaza o el mensaje no se puede armar, la ejecución sigue con las descargas. Si no, el reintento de cada minuto las bloquearía. Tampoco tapa a los avisos de atrás: si no se puede armar o Telegram responde 400 (un problema de ese texto), se prueba con el siguiente. Un 401, 403 o 429 vale para todo el canal y ahí se corta.
+Un aviso fallido no frena el resto *(autor, 2026-11-30, al aprobar el plan)*: si Telegram lo rechaza o el mensaje no se puede armar, la ejecución sigue con las descargas. Si no, el reintento de cada minuto las bloquearía. Tampoco tapa a los avisos de atrás: si no se puede armar o Telegram responde 400 (un problema de ese texto), se prueba con el siguiente. Un 401, 403 o 429 vale para todo el canal y ahí se corta. El que no salió se reintenta una vez cada 5 minutos, no en cada ejecución, para que su CPU no se sume siempre a las descargas y a la web.
 
 Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotices`, que ya existe, y una nueva para las descargas. Ahí van los tests de la lógica.
 
@@ -66,6 +66,7 @@ Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotic
 
 - Las "6 h" se cuentan desde el fin nominal (la columna "Desde" del resultado).
 - 2 minutos es el ritmo que se midió en Qatar *(propuesta; el diseño general decía 5)*. La grilla pasa de 10 a 5 minutos porque OpenF1 también da 429 desde Cloudflare.
+- Las paradas ceden el turno a cualquier otro dato de sesión: no alertan y son lo menos urgente.
 - Las de Jolpica de una carrera van en fila: una por vez, en el orden de la tabla. Si toca más de una de Jolpica en el mismo minuto, gana la sesión sobre el calendario y, entre sesiones, la más nueva. La grilla usa el cupo de OpenF1, así que no compite.
 - El calendario se pide para el año en curso y para el siguiente (la cuenta regresiva de la web, sección 6.1 del diseño general), un año por ejecución. Una respuesta vacía no borra nada y cuenta como carga buena: es un calendario sin publicar. A OpenF1 se le piden los `session_key` solo si a una sesión de los próximos 14 días le falta.
 
@@ -73,7 +74,7 @@ Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotic
 
 **Resultados a medias** *(autor, 2026-11-30)*: una clasificación o un resultado con menos de 18 filas (corren 22) se toma como pendiente.
 
-**Respuestas que no son un error** *(propuesta)*: vacía, 404, 429, 5xx, tiempo agotado y el 401 que da OpenF1 durante una sesión en vivo. Se reintenta en el próximo turno, sin alertar.
+**Respuestas que no son un error** *(propuesta)*: vacía, 404, 429, 5xx, un cuerpo cortado, tiempo agotado y el 401 que da OpenF1 durante una sesión en vivo. Se reintenta en el próximo turno, sin alertar.
 
 **Grilla:** se guarda solo la de OpenF1, con 18 autos o más. Si no llegó a la largada, el aviso usa el orden de la clasificación con la aclaración, como ya hace el mensaje.
 
@@ -102,6 +103,7 @@ Tabla nueva `pending`: la parte y cuántas veces se intentó.
 
 - **Temporada nueva** *(autor, 2026-11-30)*: con cada resultado de carrera se anotan además las páginas del calendario que todavía no existen. Sin esto, las de 2027 no se crearían si el calendario no vuelve a cambiar.
 - Las partes se anotan **antes** de guardar los datos: si algo se corta en el medio, a lo sumo se rearma de más.
+- Una parte que se vuelve a anotar empieza de cero. Si pasa mientras se está armando, queda pendiente.
 - Una parte por ejecución, primero la de menos intentos. El intento se suma antes de armarla, así una que falle o se corte pasa atrás y no traba al resto. Se borra de la lista cuando quedó guardada.
 - Cada parte lee solo lo que usa. Los JSON no cambian de forma: para los mismos datos, rearmar por partes da lo mismo que `buildSnapshots`, que sigue para los scripts.
 - Con una parte por minuto, una carrera completa tarda unos minutos en verse. Un cambio de calendario puede tardar media hora.
@@ -112,14 +114,16 @@ Van a `ADMIN_CHAT_ID` por privado, sin secretos ni URLs con el token. Para no re
 
 - **Dato que no llegó** *(autor)*: clasificación, resultado o tablas pasadas 6 h del fin nominal. Una vez por dato. El reloj sigue probando cada 30 min. No hay alerta por 429.
 - **Error** (respuesta que zod rechaza, un 4xx que no está en la lista de la sección 5, falla de la base, rechazo de Telegram): como mucho una por hora.
-- Si Cloudflare corta una ejecución por CPU, el reloj no puede avisar. Se ve en los logs.
+- Si Cloudflare corta una ejecución por CPU, esa ejecución no puede avisar. Con una parte de la web sí se nota después: si ya lleva 3 intentos, se avisa antes de volver a armarla, una vez por día y por parte. Lo demás se ve en los logs.
+- Si la base está caída no se puede reclamar la alerta: sale igual, solo en el minuto en punto.
+- En las tablas, el aviso de atraso aclara que pueden haber llegado y no cerrar, por ejemplo por una sanción.
 - La ejecución nunca termina con una excepción sin atrapar, y cada una que hace algo deja una línea de resumen en el log.
 
 ## 9. Cómo se prueba
 
 - TDD en las funciones puras y en el guardado, con una D1 local.
 - **Ensayo de Qatar:** un test corre el reloj minuto a minuto sobre ese fin de semana, con fuentes simuladas que entregan los datos a la hora en que se midieron, incluida la tabla vieja real. Se esperan cuatro avisos, uno por vez cada uno, ninguna tabla vieja guardada y ninguna parte pendiente al final. Usa las respuestas reales que guardó el Worker de medición; las paradas se bajan aparte como fixture.
-- **En producción, antes del jueves:** con `wrangler tail`, anotar partes en `pending` y mirar la CPU de cada una, y la de una descarga de calendario. Si una parte no entra, primero se le recorta la lectura. El respaldo es `npm run snapshots -- --remote`.
+- **En producción, antes del jueves:** con `wrangler tail`, anotar partes en `pending` y mirar la CPU de cada una, y la de una descarga de calendario. Si se da un aviso rechazado, mirar también esa ejecución. Si una parte no entra, primero se le recorta la lectura. El respaldo es `npm run snapshots -- --remote`.
 
 ## 10. Publicación
 

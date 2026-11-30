@@ -9,7 +9,7 @@ export class HttpError extends Error {
     super(`HTTP ${status} en ${url}`)
   }
 }
-/** Una página de un conjunto respondió 404 o 429: no se puede armar completo todavía. */
+/** Una página respondió 404 o 429, o el cuerpo se cortó: no se puede armar completo todavía. */
 export class NotReady extends Error {}
 
 export async function fetchJson(url: string, fetcher: typeof fetch = fetch): Promise<FetchResult> {
@@ -20,8 +20,14 @@ export async function fetchJson(url: string, fetcher: typeof fetch = fetch): Pro
     if (res.status === 429) return { kind: 'rate_limited' }
     throw new HttpError(res.status, url)
   }
+  let text: string
   try {
-    return { kind: 'ok', body: await res.json() }
+    text = await res.text()
+  } catch (cause) {
+    throw new NotReady(`Respuesta cortada en ${url}`, { cause })
+  }
+  try {
+    return { kind: 'ok', body: JSON.parse(text) }
   } catch (cause) {
     throw new Error(`Respuesta ilegible en ${url}`, { cause })
   }

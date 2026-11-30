@@ -20,10 +20,18 @@ export async function alertOnce(env: ClockEnv, key: string, text: string, now: D
       return console.error(`alerta sin un ADMIN_CHAT_ID privado: ${text}`)
     }
     const db = drizzle(env.DB)
-    if (!(await claim(db, key, now))) return
+    let claimed = false
+    try {
+      if (!(await claim(db, key, now))) return
+      claimed = true
+    } catch (e) {
+      console.error(`alerta sin reclamar: ${cause(e)}`)
+      // Con la base caída no se sabe si ya salió: solo en el minuto en punto, para no repetir cada minuto.
+      if (now.getUTCMinutes() !== 0) return
+    }
     const result = await sendMessage(env.TELEGRAM_BOT_TOKEN, env.ADMIN_CHAT_ID, escapeHtml(text.slice(0, 500)), fetcher)
     if (result.ok) return
-    await release(db, key)
+    if (claimed) await release(db, key)
     console.error(`alerta: Telegram ${result.status ?? 'sin respuesta'} ${result.description}`)
   } catch (e) {
     console.error(`alerta: ${cause(e)}`)
@@ -60,20 +68,33 @@ async function deliver(
   return { key, result: 'uncertain' }
 }
 
+/** Un aviso que no salió se reintenta en el turno siguiente: así no suma su CPU a cada ejecución. */
+const RETRY_MS = 5 * 60 * 1000
+
 /** Publica como mucho un aviso. Uno que falla por sí solo no tapa a los que vienen atrás. */
 export async function sendDueNotice(env: ClockEnv, state: ClockState, now: Date, fetcher: typeof fetch): Promise<Delivery | null> {
   const notifyFrom = new Date(env.NOTIFY_FROM ?? '')
   if (!env.CHANNEL_ID || Number.isNaN(notifyFrom.getTime())) return null
   const ready = new Set(state.data.flatMap((d) => [...readyResults(d)]))
 
+  // `*` frena a todos: el problema es del canal y no de un mensaje.
+  const hold = (what: string) => `hold:${what}:${Math.floor(now.getTime() / RETRY_MS)}`
+  if (state.sent.has(hold('*'))) return null
+  const db = drizzle(env.DB)
+
   let failed: Delivery | null = null
   for (const notice of decideNotices({ sessions: state.sessions, ready, sent: state.sent, now, notifyFrom })) {
+    if (state.sent.has(hold(notice.key))) continue
     try {
       const delivery = await deliver(env, env.CHANNEL_ID, notice, now, fetcher)
-      if (!delivery?.retryNext) return delivery
+      if (delivery?.result !== 'rejected') return delivery
+      await claim(db, hold(delivery.retryNext ? notice.key : '*'), now)
       failed = { key: delivery.key, result: delivery.result }
+      if (!delivery.retryNext) return failed
     } catch (e) {
       await alertError(env, `aviso ${notice.key}`, e, now, fetcher)
+      // Si lo que falla es la base, tampoco se puede anotar: se reintenta en la próxima ejecución.
+      await claim(db, hold(notice.key), now).catch(() => {})
       failed = { key: notice.key, result: 'error' }
     }
   }

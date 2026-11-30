@@ -134,10 +134,11 @@ async function downloadCalendar(db: Db, season: number, now: Date, fetcher: type
     else incoming = matchSessionKeys(calendar.sessions, parseSessions(of1))
   }
 
-  if (shown(storedRaces, storedSessions) !== shown(calendar.races, calendar.sessions)) {
-    await calendarChanged(db, season, calendar.races)
-  }
-  await saveCalendar(db, calendar.races, incoming)
+  const changed = shown(storedRaces, storedSessions) !== shown(calendar.races, calendar.sessions)
+  const newKeys = incoming.some((s) => s.openf1Key !== null && s.openf1Key !== keys.get(`${s.round}:${s.kind}`))
+  if (changed) await calendarChanged(db, season, calendar.races)
+  // Sin novedades no se reescribe: mientras falte OpenF1 esto corre cada 10 minutos, y D1 tiene un cupo de escrituras.
+  if (changed || newKeys) await saveCalendar(db, calendar.races, incoming)
   // Sin las claves no se da por cargado: se reintenta en 10 minutos.
   if (!gotKeys) return 'not-yet'
   await markCalendarSynced(db, season, now)

@@ -6,7 +6,7 @@ import grid22 from '../sources/__fixtures__/of1-grid-11424.json'
 import quali22 from '../sources/__fixtures__/qualifying-2026-22.json'
 import { parseQualifying } from '../sources/jolpica'
 import { tick, type ClockEnv } from './run'
-import { markCalendarSynced, queueParts } from './state'
+import { claim, markCalendarSynced, queueParts } from './state'
 
 const db = drizzle(env.DB)
 beforeEach(async () => {
@@ -55,6 +55,7 @@ async function run(at: string, w = world(), over: Partial<ClockEnv> = {}) {
   return tick({ ...base, ...over }, now, w.fetcher)
 }
 
+const claimKeys = (key: string) => claim(db, key, new Date('2026-11-29T00:00:00Z'))
 const claimed = async () => (await env.DB.prepare('select key from notices order by key').all<{ key: string }>()).results.map((r) => r.key)
 const queued = async () => (await env.DB.prepare('select part, tries from pending order by part').all()).results
 const errors = (admin: string[]) => admin.filter((t) => t.startsWith('⚠️'))
@@ -108,6 +109,19 @@ describe('avisos', () => {
     expect(errors(w.admin)).toHaveLength(1)
     expect(errors(w.admin)[0]).toContain('403 bot is not a member')
     expect(w.urls).toHaveLength(2)
+  })
+  it('un aviso que no sale se reintenta cada 5 minutos, no en cada ejecución', async () => {
+    const w = world({ channel: 403 })
+    for (const minute of ['00', '01', '02', '04']) await run(`2026-11-29T16:${minute}:00Z`, w)
+    expect(w.channel).toHaveLength(1)
+    await run('2026-11-29T16:05:00Z', w)
+    expect(w.channel).toHaveLength(2)
+  })
+  it('uno que no se puede armar tampoco se rearma hasta el turno siguiente', async () => {
+    await env.DB.prepare('delete from races where round = 22').run()
+    await run(START)
+    const [first, second] = [await run('2026-11-29T16:01:00Z'), await run('2026-11-29T16:05:00Z')]
+    expect([first, second?.includes('aviso 2026:22:race-start error')]).toEqual([null, true])
   })
   it.each([500, 'timeout'] as const)('con un %s deja la clave reclamada y avisa que revises', async (channel) => {
     const w = world({ channel })
@@ -185,7 +199,7 @@ describe('descargas y web', () => {
     const w = world({ jolpica: { MRData: {} }, openf1: grid22 })
     const summary = await run('2026-11-29T13:00:00Z', w, { CHANNEL_ID: undefined })
     await run('2026-11-29T13:30:00Z', w, { CHANNEL_ID: undefined })
-    expect(summary).toBe('reloj quali 2026:22 error, grid 2026:22 saved')
+    expect(summary).toBe('reloj quali 2026:22 error, grid 2026:22 saved, atraso quali 2026:22')
     expect(errors(w.admin)).toHaveLength(1)
     expect(w.urls.filter((u) => u.includes('jolpi'))).toHaveLength(2)
     expect(await env.DB.prepare('select count(*) n from grids where round = 22').first('n')).toBe(22)
@@ -232,12 +246,67 @@ describe('descargas y web', () => {
     await run('2026-12-20T12:01:00Z', w)
     expect(await queued()).toEqual([{ part: 'home', tries: 1 }])
   })
+  describe('una parte que no termina', () => {
+    const stuck = (attempts: number) => env.DB.prepare("insert into pending (part, tries) values ('home', ?)").bind(attempts).run()
+    const partAlerts = (admin: string[]) => admin.filter((t) => t.includes('«home»'))
+
+    it('con tres intentos encima, avisa antes de volver a armarla, una vez por día', async () => {
+      await stuck(3)
+      const w = world()
+      await run('2026-12-20T12:00:00Z', w)
+      await stuck(5)
+      await run('2026-12-20T12:01:00Z', w)
+      expect(partAlerts(w.admin)).toEqual([
+        '⚠️ La parte «home» de la web no se pudo armar en 3 intentos. Si no hay otra alerta, puede ser el límite de CPU. Respaldo: npm run snapshots -- --remote',
+      ])
+    })
+    it('si CPU corta el armado, la alerta ya salió', async () => {
+      await stuck(3)
+      const order: string[] = []
+      const w = world()
+      const watching = (async (u: string, i?: RequestInit) => {
+        order.push(String(await env.DB.prepare("select count(*) n from kv where key = 'home'").first('n')))
+        return w.fetcher(u, i)
+      }) as typeof fetch
+      await run('2026-12-20T12:00:00Z', { ...w, fetcher: watching })
+      expect(order).toEqual(['0']) // al avisar, la parte todavía no estaba armada
+    })
+    it('con menos intentos no avisa', async () => {
+      await stuck(2)
+      const w = world()
+      await run('2026-12-20T12:00:00Z', w)
+      expect(w.admin).toEqual([])
+    })
+  })
+
+  it('una ejecución que solo avisa un atraso también deja resumen', async () => {
+    expect(await run('2026-11-29T01:01:00Z')).toBe('reloj atraso quali 2026:22')
+  })
+  it('de una tabla, el atraso aclara que puede no cerrar', async () => {
+    await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position, points) values (2026, 22, 'race', 'x', 'y', 1, 1, 25)").run()
+    const w = world()
+    await claimKeys('alert:late:2026:22:quali')
+    await run('2026-11-30T00:01:00Z', w)
+    expect(w.admin).toEqual([
+      '⏳ Pasaron 6 h y la tabla de pilotos de la ronda 22 no llegó o no cierra con el resultado. Sigo probando cada 30 min. Si hubo una sanción de puntos, hay que resolverlo a mano.',
+    ])
+  })
   it('sin nada que hacer no devuelve resumen', async () => {
     expect(await run('2026-12-20T12:00:00Z')).toBeNull()
   })
-  it('con la base rota no lanza', async () => {
+  describe('con la base caída', () => {
     const broken = () => { throw new Error('D1 caída') }
     const DB = { prepare: broken, batch: broken } as unknown as D1Database
-    await expect(tick({ ...base, DB }, new Date(START), world().fetcher)).resolves.toBe('reloj error')
+
+    it('no lanza y avisa en el minuto en punto, sin poder reclamar', async () => {
+      const w = world()
+      await expect(tick({ ...base, DB }, new Date(START), w.fetcher)).resolves.toBe('reloj error')
+      expect(errors(w.admin)).toHaveLength(1)
+    })
+    it('el resto de la hora no repite', async () => {
+      const w = world()
+      await tick({ ...base, DB }, new Date('2026-11-29T16:01:00Z'), w.fetcher)
+      expect(w.admin).toEqual([])
+    })
   })
 })

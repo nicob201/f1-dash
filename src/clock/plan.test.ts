@@ -64,6 +64,20 @@ it('en Jolpica gana la sesión que empezó más tarde', () => {
   expect(jobs('2026-12-06T15:00:00Z')).toEqual(['jolpica:race:23'])
 })
 
+describe('las paradas van últimas entre los datos de sesión', () => {
+  const RACE_DONE = ['race', 'standings-drivers', 'standings-constructors'].map((d) => `2026:23:${d}`)
+
+  it('una clasificación muy atrasada no espera a las paradas', () => {
+    expect(jobs('2026-12-06T15:00:00Z', RACE_DONE)).toEqual(['jolpica:quali:23'])
+  })
+  it('fuera de ese turno, las paradas se piden igual', () => {
+    expect(jobs('2026-12-06T15:02:00Z', RACE_DONE)).toEqual(['jolpica:pit-stops:23'])
+  })
+  it('pero le siguen ganando al calendario', () => {
+    expect(jobs('2026-12-06T15:00:00Z', [QUALI, ...RACE_DONE], { calendarSyncedAt: new Map() })).toEqual(['jolpica:pit-stops:23'])
+  })
+})
+
 describe('calendario', () => {
   const never = { calendarSyncedAt: new Map<number, Date>(), sessions: [] }
 

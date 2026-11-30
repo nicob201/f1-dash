@@ -23,6 +23,10 @@ describe('fetchJson', () => {
   it('una página que todavía no está se distingue de un error', async () => {
     await expect(fetchAllPages('https://x/results.json', async () => {}, reply(429, ''))).rejects.toBeInstanceOf(NotReady)
   })
+  it('un cuerpo que se corta no es lo mismo que uno ilegible', async () => {
+    const cut = async () => new Response(new ReadableStream({ start: (c) => c.error(new Error('conexión cortada')) }))
+    await expect(fetchJson('https://x', cut)).rejects.toBeInstanceOf(NotReady)
+  })
   it('200 con HTML lanza', async () => {
     await expect(fetchJson('https://x', reply(200, '<!doctype html>'))).rejects.toThrow()
   })

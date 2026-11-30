@@ -1,5 +1,5 @@
 // Todas las tablas llevan season: nada se borra al cambiar de temporada.
-import { integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { index, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { GridRow, ResultKind, SessionKind, StandingRow } from '../types'
 
 export const races = sqliteTable('races', {
@@ -19,7 +19,10 @@ export const sessions = sqliteTable('sessions', {
   kind: text().$type<SessionKind>().notNull(),
   startsAt: integer('starts_at', { mode: 'timestamp_ms' }).notNull(), // UTC
   openf1Key: integer('openf1_key'),
-}, (t) => [primaryKey({ columns: [t.season, t.round, t.kind] })])
+}, (t) => [
+  primaryKey({ columns: [t.season, t.round, t.kind] }),
+  index('sessions_starts_at_idx').on(t.startsAt), // el reloj la consulta cada minuto
+])
 
 export const drivers = sqliteTable('drivers', {
   season: integer().notNull(),
@@ -97,7 +100,7 @@ export const kv = sqliteTable('kv', {
 export const notices = sqliteTable('notices', {
   key: text().primaryKey(),
   claimedAt: integer('claimed_at', { mode: 'timestamp_ms' }).notNull(),
-})
+}, (t) => [index('notices_claimed_at_idx').on(t.claimedAt)])
 
 // Las partes de la web que el reloj tiene que rearmar.
 export const pending = sqliteTable('pending', {

@@ -85,9 +85,10 @@ async function stats(db: Db, season: number) {
 async function build(db: Db, part: string) {
   const page = /^race:(\d+):(\d+)$/.exec(part)
   if (page) return race(db, Number(page[1]), Number(page[2]))
-  const builder = { home, championship, stats }[part]
-  const season = builder ? await shownSeason(db) : null
-  return season === null ? null : builder!(db, season)
+  const builders = { home, championship, stats }
+  if (!Object.hasOwn(builders, part)) return null
+  const season = await shownSeason(db)
+  return season === null ? null : builders[part as keyof typeof builders](db, season)
 }
 
 /** Si no hay con qué armarla, no escribe ni borra: queda lo último guardado. */

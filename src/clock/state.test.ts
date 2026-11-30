@@ -59,15 +59,33 @@ it('un reclamo se gana una sola vez y se puede liberar', async () => {
   await release(db, 'k')
   expect(await claim(db, 'k', now)).toBe(true)
 })
+const take = async () => (await takePart(db))!
+
 it('una parte que falla pasa atrás', async () => {
   await queueParts(db, ['home', 'stats'])
-  expect(await takePart(db)).toBe('home')
-  await queueParts(db, ['home']) // volver a anotarla no le borra los intentos
-  expect(await takePart(db)).toBe('stats')
-  await donePart(db, 'stats')
-  expect(await takePart(db)).toBe('home')
-  await donePart(db, 'home')
+  expect(await take()).toEqual({ part: 'home', tries: 1 })
+  expect(await take()).toEqual({ part: 'stats', tries: 1 })
+  await donePart(db, { part: 'stats', tries: 1 })
+  expect(await take()).toEqual({ part: 'home', tries: 2 })
+  await donePart(db, { part: 'home', tries: 2 })
   expect(await takePart(db)).toBeNull()
+})
+it('si se vuelve a anotar mientras se arma, no se pierde', async () => {
+  await queueParts(db, ['home'])
+  const taken = await take()
+  await queueParts(db, ['home']) // llegaron datos nuevos mientras se armaba con los viejos
+  await donePart(db, taken)
+  expect(await take()).toEqual({ part: 'home', tries: 1 })
+})
+it('al avisar que la web cambió se limpian los reclamos de hace más de 30 días', async () => {
+  await claim(db, 'viejo', new Date('2026-10-20T00:00:00Z'))
+  await claim(db, 'reciente', new Date('2026-11-10T00:00:00Z'))
+  await markCalendarSynced(db, 2026, now)
+  expect((await env.DB.prepare('select key from notices').all()).results).toEqual([{ key: 'reciente' }])
+})
+it('las consultas de cada minuto usan índices', async () => {
+  const indexes = await env.DB.prepare("select name from sqlite_master where type = 'index' and name like '%_idx' order by name").all()
+  expect(indexes.results).toEqual([{ name: 'notices_claimed_at_idx' }, { name: 'sessions_starts_at_idx' }])
 })
 it('anota muchas partes de una vez, y ninguna si no hay', async () => {
   await queueParts(db, [])

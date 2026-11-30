@@ -58,7 +58,7 @@ it('arma solo la fila pedida y no borra las demás', async () => {
   await buildPart(db, 'race:2026:21')
   expect((await rows()).map((r) => r.key)).toEqual(['race:2026:1', 'race:2026:21'])
 })
-it.each(['race:2026:99', 'race:2025:1', 'cualquiera'])('%s no se puede armar: no escribe ni borra', async (part) => {
+it.each(['race:2026:99', 'race:2025:1', 'cualquiera', 'toString', 'constructor'])('%s no se puede armar: no escribe ni borra', async (part) => {
   await save()
   await env.DB.prepare("insert into kv (key, value) values ('home', '{}')").run()
   await buildPart(db, part)

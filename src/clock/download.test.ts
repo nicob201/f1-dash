@@ -116,6 +116,12 @@ describe('respuestas que no son un error', () => {
     const down = (async () => { throw new DOMException('timeout', 'TimeoutError') }) as typeof fetch
     expect(await runDownload(db, job('race'), now, down)).toBe('not-yet')
   })
+  it('una respuesta que se corta a la mitad es todavía no', async () => {
+    const cut = (async () => new Response(new ReadableStream({
+      start(c) { c.error(new DOMException('timeout', 'TimeoutError')) },
+    }))) as typeof fetch
+    expect(await runDownload(db, job('race'), now, cut)).toBe('not-yet')
+  })
   it('vacío es todavía no', async () => {
     expect(await run(job('quali'), { MRData: { RaceTable: { Races: [] } } })).toBe('not-yet')
     expect(await run(job('standings-drivers'), { MRData: { StandingsTable: { StandingsLists: [] } } })).toBe('not-yet')
@@ -226,6 +232,20 @@ describe('calendario', () => {
     expect(await sync(moved, JOB, 429)).toBe('not-yet')
     expect((await raceOf23())!.starts_at).toBe(Date.parse('2026-12-06T14:00:00Z'))
     expect(await marked()).toBe(0)
+  })
+  it('mientras falte OpenF1 no reescribe un calendario que no cambió', async () => {
+    await env.DB.batch([
+      env.DB.prepare('create table writes (n integer)'),
+      env.DB.prepare('create trigger count_writes after update on sessions begin insert into writes values (1); end'),
+    ])
+    try {
+      expect(await sync(calendar, JOB, 429)).toBe('not-yet')
+      expect(await count('writes')).toBe(0)
+      await sync() // llegan las claves: ahí sí hay algo que guardar
+      expect(await count('writes')).toBeGreaterThan(0)
+    } finally {
+      await env.DB.batch([env.DB.prepare('drop trigger count_writes'), env.DB.prepare('drop table writes')])
+    }
   })
   it('un horario nuevo anota inicio, campeonato, stats y las 23 páginas', async () => {
     await sync()

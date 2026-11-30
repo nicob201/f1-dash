@@ -62,6 +62,9 @@ export function planDownloads(input: {
     if (now >= from + LATE && dataset !== 'pit-stops') late.push({ dataset, season, round })
   }
 
+  // Las paradas son lo menos urgente y no alertan: ceden el turno a cualquier otro dato de sesión.
+  jolpica.sort((a, b) => Number(a.dataset === 'pit-stops') - Number(b.dataset === 'pit-stops'))
+
   const year = input.now.getUTCFullYear()
   const stale = [year, year + 1].find((y) => now - (calendarSyncedAt.get(y)?.getTime() ?? 0) >= 24 * HOUR)
   if (stale !== undefined && input.now.getUTCMinutes() % 10 === 0) {
