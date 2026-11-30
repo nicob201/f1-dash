@@ -153,4 +153,6 @@ Nombres y estructura de archivos, la forma exacta de las tablas nuevas y de dón
 
 **Cómo se verificó:** la documentación de Cloudflare se contradice (la de Durable Objects da 30 s sin distinguir planes y remite a la de Workers, que dice 10 ms en el gratis). Con un Worker descartable en la cuenta del autor: en el objeto, 250 ejecuciones de unos 115 ms y 40 de unos 575 ms respondieron todas bien; la carga de 115 ms en un Worker común dio 250 de 250 cortadas (`exceededCpu`). Es lo observado ese día: si Cloudflare cambia, se ve como `exceededCpu` en los logs y la alerta de las partes atascadas (§8).
 
+**En producción, desde el cron (2026-11-30, 14:41 a 14:49 UTC):** 8 ejecuciones del objeto, todas `ok`: 21 a 53 ms de CPU en las cuatro partes de la web y 9 a 12 ms sin trabajo; el cron, 0 ms. La primera llamada, recién desplegado el objeto, falló con un `internal error` de Cloudflare antes de dejar logs; la ejecución siguiente anduvo. Se supone que fue el estreno del objeto, sin confirmar.
+
 La web y el bot siguen en el Worker común. Trabajo por partes, una clase de trabajo por ejecución y reintentos cada 5 minutos quedan como están.
