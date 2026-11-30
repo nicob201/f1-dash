@@ -1,0 +1,132 @@
+# El reloj
+
+Fecha: 2026-11-30. Última pieza de la v1. Completa las secciones 4.1 y 5.3 a 5.5 del diseño general (`docs/2026-11-25-f1-dash-design.md`) y, donde difieren, manda este documento.
+
+Las marcas: *(autor)* lo decidió el autor; *(propuesta)* lo decidió Claude y se aprueba o se corrige con este documento.
+
+## 1. Para qué
+
+Que el canal publique los avisos y la web se actualice sin que nadie corra nada a mano.
+
+**Plazo** *(autor)*: funcionando en el GP de Abu Dabi, la última carrera con datos reales hasta 2027. La previa sale el **jueves 3/12 a las 10:00** de Argentina. La meta es desplegar el miércoles 2. La clasificación es el sábado 5 a las 11:00 y la carrera el domingo 6 a las 10:00. El canal es privado durante la prueba.
+
+## 2. Objetivos y límites
+
+**Objetivos:** en un fin de semana sin sprint, publicar previa, clasificación, hora de largada y resultado de la carrera; descargar calendario, clasificación, grilla, resultado, tablas y paradas; actualizar la web; avisarle al autor lo que falle.
+
+**Anti-objetivos.** Cualquiera de estos es un fracaso aunque el resto funcione:
+
+- publicar dos veces el mismo aviso;
+- publicar o mostrar una tabla de campeonato que no cierra con los resultados;
+- publicar avisos de carreras anteriores a la activación.
+
+**Fuera de esta entrega:**
+
+- **Sprint** *(propuesta)*: no se descargan la clasificación sprint, la sprint ni su grilla. Abu Dabi no tiene sprint y el próximo es en 2027, así que no habría cómo probarlo con datos reales. Va en una entrega antes de la temporada 2027. La decisión de avisos y los mensajes ya existen.
+- Corregir solo un resultado que la fuente cambia después. Se arregla con `npm run seed -- --remote`. Los avisos publicados no se editan.
+- GitHub Actions y el plan pago.
+- La clasificación desde OpenF1. El Worker de medición la puede medir en Abu Dabi, como cambio aparte.
+
+**Restricciones:** plan gratis de Cloudflare (10 ms de CPU por ejecución, 50 pedidos externos y los cupos diarios de D1). El repo es público: ningún id de chat ni secreto se commitea.
+
+## 3. Enfoques
+
+La descarga queda en el Worker, no en una GitHub Action *(autor, 2026-11-30)*. En Qatar, desde Cloudflare llegaron todos los datos medidos. La decisión abierta era cómo rearmar la web: en la Mac del autor, solo el cálculo de rearmar todo tarda unos 9 ms en caliente y 14 ms la primera vez, sin contar la lectura de unas 2.900 filas.
+
+- **A. Por partes, una por ejecución (elegido por el autor).** Solo se rearma lo que cambió y todo queda en el Worker. La web tarda unos minutos más y hay que llevar la lista de partes pendientes. No garantiza que cada parte entre en 10 ms.
+- B. Todo junto en una ejecución aparte. Reutiliza el código actual, pero probablemente se pase del límite, y un reintento fallaría igual.
+- C. Rearmar en una GitHub Action. Sin problema de CPU, pero suma una pieza, credenciales en GitHub y demoras.
+
+## 4. Qué hace una ejecución
+
+Un cron por minuto (`* * * * *`). La hora es la programada del cron. Cada ejecución hace **una sola clase de trabajo**, la primera que corresponda:
+
+1. **Un aviso**, si hay alguno para mandar.
+2. **Descargas**, si toca alguna: como mucho una de Jolpica y una de OpenF1.
+3. **Una parte de la web**, si hay pendientes.
+
+Así los avisos nunca esperan a la web y no se suman costos de CPU en una misma ejecución. Si no hay nada, termina.
+
+Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotices`, que ya existe, y una nueva para las descargas. Ahí van los tests de la lógica.
+
+**Qué se lee cada minuto** *(propuesta)*: solo las sesiones que empezaron hace 72 horas o menos o que empiezan en las próximas 48, los avisos ya reclamados, y qué datos hay de esas rondas. Nunca la temporada entera. Consecuencia: **a las 72 horas el reloj abandona una sesión**. Un aviso de resultado cuyos datos aparezcan después no se publica. Esto cambia el "los avisos de resultado no vencen" del diseño general.
+
+## 5. Descargas
+
+| Dato | Fuente | Desde | Cada | Hasta |
+|---|---|---|---|---|
+| Clasificación | Jolpica | inicio + 60 min | 2 min; 30 min pasadas 6 h | que llegue, o 72 h |
+| Grilla de carrera | OpenF1, `session_key` de la clasificación | 3 h antes de la largada | 5 min | que llegue, o la largada |
+| Resultado de carrera | Jolpica | inicio + 120 min | 2 min; 30 min pasadas 6 h | que llegue, o 72 h |
+| Tabla de pilotos, después la de constructores | Jolpica | con el resultado guardado | igual que el resultado | que cierre, o 72 h |
+| Paradas | Jolpica | con las dos tablas guardadas | igual que el resultado | que lleguen, o 72 h |
+| Calendario | Jolpica | 24 h desde la última carga buena | 10 min hasta que salga | — |
+
+- Las "6 h" se cuentan desde el fin nominal (la columna "Desde" del resultado).
+- 2 minutos es el ritmo que se midió en Qatar *(propuesta; el diseño general decía 5)*. La grilla pasa de 10 a 5 minutos porque OpenF1 también da 429 desde Cloudflare.
+- Las de Jolpica de una carrera van en fila: una por vez, en el orden de la tabla. Si toca más de una de Jolpica en el mismo minuto, gana la sesión sobre el calendario y, entre sesiones, la más nueva. La grilla usa el cupo de OpenF1, así que no compite.
+- El calendario se pide para el año en curso y para el siguiente (la cuenta regresiva de la web, sección 6.1 del diseño general), un año por ejecución. Una respuesta vacía no borra nada y cuenta como carga buena: es un calendario sin publicar. A OpenF1 se le piden los `session_key` solo si a una sesión de los próximos 14 días le falta.
+
+**Las tablas se controlan antes de guardar** *(autor)*. Desde la largada, Jolpica sirve tablas rotuladas con la ronda nueva y datos de la anterior. Cada tabla se guarda solo si ya está el resultado de la carrera y sus puntos son los de la ronda anterior más lo repartido en la fecha. Es la regla que hoy frena el aviso (`standingsAddUp`); se aplica también al guardado, así que la web y `/campeonato` tampoco ven una tabla vieja. Una sanción de puntos la deja afuera: el reloj avisa al autor, que resuelve a mano. La carga manual (`seed`) no cambia.
+
+**Respuestas que no son un error** *(propuesta)*: vacía, 404, 429, 5xx, tiempo agotado y el 401 que da OpenF1 durante una sesión en vivo. Se reintenta en el próximo turno, sin alertar.
+
+**Grilla:** se guarda solo la de OpenF1. Si no llegó a la largada, el aviso usa el orden de la clasificación con la aclaración, como ya hace el mensaje.
+
+## 6. Avisos
+
+- Tabla nueva `notices` con la clave como primary key.
+- **Orden:** armar el mensaje, reclamar la clave (`insert … on conflict do nothing returning`) y mandar. Así, el trabajo pesado pasa antes del reclamo y un corte por CPU no pierde el aviso.
+- Un aviso por ejecución. Si hay varios, salen en minutos seguidos, en orden.
+- Para armarlo se carga solo lo que usa: calendario y sesiones de la temporada, pilotos, equipos, resultados y grilla de la ronda, y tablas de esa ronda y la anterior.
+- **Si Telegram no lo publica** *(propuesta)*: con un rechazo 4xx (incluido el 429) es seguro que no salió, así que se libera la clave y se reintenta. Con un 5xx o sin respuesta puede haber salido: la clave queda reclamada y se avisa al autor con la clave, para que lo revise.
+- **Activación:** `NOTIFY_FROM` en `vars`, con valor `2026-12-01T00:00:00Z`. Solo hay avisos de sesiones desde esa fecha. Si falta `NOTIFY_FROM` o `CHANNEL_ID`, o la fecha no se puede leer, no se reclama ni se manda nada; las descargas siguen.
+
+## 7. La web por partes
+
+Tabla nueva `pending`: la parte y cuántas veces se intentó.
+
+| Se guarda | Partes que se anotan |
+|---|---|
+| Clasificación | página de la carrera |
+| Resultado de carrera | página de la carrera, inicio |
+| Una tabla de campeonato | inicio, campeonato, stats |
+| Paradas | página de la carrera |
+| Grilla | ninguna: la web no la muestra |
+| Calendario con cambios | inicio, campeonato, stats y todas las páginas de carrera de esa temporada. Si es la temporada siguiente, solo el inicio |
+| Calendario sin cambios | ninguna |
+
+- Las partes se anotan **antes** de guardar los datos: si algo se corta en el medio, a lo sumo se rearma de más.
+- Una parte por ejecución, primero la de menos intentos. El intento se suma antes de armarla, así una que falle o se corte pasa atrás y no traba al resto. Se borra de la lista cuando quedó guardada.
+- Cada parte lee solo lo que usa. Los JSON no cambian de forma: para los mismos datos, rearmar por partes da lo mismo que `buildSnapshots`, que sigue para los scripts.
+- Con una parte por minuto, una carrera completa tarda unos minutos en verse. Un cambio de calendario puede tardar media hora.
+
+## 8. Alertas al autor
+
+Van a `ADMIN_CHAT_ID` por privado, sin secretos ni URLs con el token. Para no repetirlas se reclaman en `notices`, como los avisos.
+
+- **Dato que no llegó** *(autor)*: clasificación, resultado o tablas pasadas 6 h del fin nominal. Una vez por dato. El reloj sigue probando cada 30 min. No hay alerta por 429.
+- **Error** (respuesta que zod rechaza, un 4xx que no está en la lista de la sección 5, falla de la base, rechazo de Telegram): como mucho una por hora.
+- Si Cloudflare corta una ejecución por CPU, el reloj no puede avisar. Se ve en los logs.
+- La ejecución nunca termina con una excepción sin atrapar, y cada una que hace algo deja una línea de resumen en el log.
+
+## 9. Cómo se prueba
+
+- TDD en las funciones puras y en el guardado, con una D1 local.
+- **Ensayo de Qatar:** un test corre el reloj minuto a minuto sobre ese fin de semana, con fuentes simuladas que entregan los datos a la hora en que se midieron, incluida la tabla vieja real. Se esperan cuatro avisos, uno por vez cada uno, ninguna tabla vieja guardada y ninguna parte pendiente al final. Usa las respuestas reales que guardó el Worker de medición; las paradas se bajan aparte como fixture.
+- **En producción, antes del jueves:** con `wrangler tail`, anotar partes en `pending` y mirar la CPU de cada una, y la de una descarga de calendario. Si una parte no entra, primero se le recorta la lectura. El respaldo es `npm run snapshots -- --remote`.
+
+## 10. Publicación
+
+1. **A cargo del autor:** el bot como administrador del canal privado, y cargar `CHANNEL_ID` y `ADMIN_CHAT_ID` con `npx wrangler secret put`. El id del canal es el número que empieza con `-100`; se ve en la dirección de Telegram Web con el canal abierto.
+2. Migración remota, cron en `wrangler.jsonc` y `npm run deploy`.
+3. Antes del jueves, un mensaje de prueba al canal, con el OK del autor.
+4. README y las secciones 5.3, 5.5 y 9 del diseño general, al día.
+
+Para apagarlo: quitar `CHANNEL_ID` frena los avisos; quitar el cron y desplegar frena todo.
+
+El Worker de medición sigue hasta después de Abu Dabi. Si el reloj recibe muchos más 429 que los medidos en Qatar, apagarlo es lo primero, porque pueden compartir IP *(propuesta)*.
+
+## 11. Queda al builder
+
+Nombres y estructura de archivos, la forma exacta de las tablas nuevas y de dónde se guarda la hora de la última carga del calendario, las consultas de cada parte, los textos de las alertas y cómo se arma el ensayo.
