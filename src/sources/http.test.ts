@@ -1,4 +1,4 @@
-import { fetchAllPages, fetchJson, retrying429 } from './http'
+import { fetchAllPages, fetchJson, HttpError, NotReady, retrying429 } from './http'
 
 const reply = (status: number, body: string) => async () => new Response(body, { status })
 
@@ -14,6 +14,14 @@ describe('fetchJson', () => {
   })
   it.each([403, 500])('%i lanza con el status en el mensaje', async (s) => {
     await expect(fetchJson('https://x', reply(s, ''))).rejects.toThrow(String(s))
+  })
+  it('el error HTTP trae el status', async () => {
+    const error = await fetchJson('https://x', reply(503, '')).catch((e) => e)
+    expect(error).toBeInstanceOf(HttpError)
+    expect(error.status).toBe(503)
+  })
+  it('una página que todavía no está se distingue de un error', async () => {
+    await expect(fetchAllPages('https://x/results.json', async () => {}, reply(429, ''))).rejects.toBeInstanceOf(NotReady)
   })
   it('200 con HTML lanza', async () => {
     await expect(fetchJson('https://x', reply(200, '<!doctype html>'))).rejects.toThrow()

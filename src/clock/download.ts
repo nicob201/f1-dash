@@ -1,0 +1,124 @@
+// Una descarga del reloj: pide, valida, anota qué partes de la web cambian y guarda.
+// "Todavía no" se reintenta en el próximo turno; lo que lanza se le avisa al autor.
+import { and, eq, inArray, like } from 'drizzle-orm'
+import { saveGrid, savePitStops, saveResults, saveStandings, type Db } from '../db/save'
+import { kv, races, results, standings } from '../db/schema'
+import { tableAddsUp } from '../notices/decide'
+import { fetchAllPages, fetchJson, HttpError, NotReady } from '../sources/http'
+import { parsePitStops, parseQualifying, parseResults, parseStandings } from '../sources/jolpica'
+import { parseGrid } from '../sources/openf1'
+import { queueParts } from './state'
+import type { Job } from './plan'
+
+export type Outcome = 'saved' | 'not-yet'
+type SessionJob = Exclude<Job, { dataset: 'calendar' }>
+
+const JOLPICA = 'https://api.jolpi.ca/ergast/f1'
+const OPENF1 = 'https://api.openf1.org/v1'
+const PATHS = {
+  quali: 'qualifying', race: 'results', 'standings-drivers': 'driverstandings',
+  'standings-constructors': 'constructorstandings', 'pit-stops': 'pitstops',
+} as const
+/** Corren 22. Con menos de esto, la fuente publicó a medias: el aviso no se corrige después. */
+const MIN_ROWS = 18
+
+class Unreachable extends Error {}
+
+/** `undefined` es "todavía no". */
+async function attempt<T>(source: Job['source'], fetcher: typeof fetch, work: (f: typeof fetch) => Promise<T>): Promise<T | undefined> {
+  // Lo que lanza el fetcher (tiempo agotado, red) no es lo mismo que un error nuestro al leer la respuesta.
+  const reaching: typeof fetch = async (url, init) => {
+    try {
+      return await fetcher(url, init)
+    } catch (cause) {
+      throw new Unreachable('sin respuesta', { cause })
+    }
+  }
+  try {
+    return await work(reaching)
+  } catch (e) {
+    if (e instanceof Unreachable || e instanceof NotReady) return undefined
+    // OpenF1 responde 401 mientras hay una sesión en vivo.
+    if (e instanceof HttpError && (e.status >= 500 || (source === 'openf1' && e.status === 401))) return undefined
+    throw e
+  }
+}
+
+const get = (source: Job['source'], url: string, fetcher: typeof fetch) =>
+  attempt(source, fetcher, async (f) => {
+    const res = await fetchJson(url, f)
+    return res.kind === 'ok' ? res.body : undefined
+  })
+
+function checkRound(rows: { season: number; round: number }[], job: SessionJob): void {
+  if (rows.some((r) => r.season !== job.season || r.round !== job.round)) {
+    throw new Error(`La respuesta de ${job.dataset} no es de la ronda ${job.round} de ${job.season}`)
+  }
+}
+
+/** La página de la carrera y, con el primer resultado de una temporada, las que todavía no existen. */
+async function missingPages(db: Db, season: number): Promise<string[]> {
+  const [calendar, saved] = await db.batch([
+    db.select({ round: races.round }).from(races).where(eq(races.season, season)),
+    db.select({ key: kv.key }).from(kv).where(like(kv.key, `race:${season}:%`)),
+  ])
+  const existing = new Set(saved.map((r) => r.key))
+  return calendar.map((r) => `race:${season}:${r.round}`).filter((key) => !existing.has(key))
+}
+
+async function saveTable(db: Db, job: SessionJob, body: unknown): Promise<Outcome> {
+  const kind = job.dataset === 'standings-drivers' ? 'drivers' : 'constructors'
+  const rows = parseStandings(body, kind)
+  checkRound(rows, job)
+  const [previous, awarded] = await db.batch([
+    db.select().from(standings)
+      .where(and(eq(standings.season, job.season), eq(standings.round, job.round - 1), eq(standings.kind, kind))),
+    db.select({ kind: results.kind, points: results.points }).from(results)
+      .where(and(eq(results.season, job.season), eq(results.round, job.round), inArray(results.kind, ['race', 'sprint']))),
+  ])
+  // Sin el resultado, la copia de la tabla anterior que sirve Jolpica "cerraría": suma cero puntos de más.
+  if (!awarded.some((r) => r.kind === 'race') || !tableAddsUp(job.round, rows, previous, awarded)) return 'not-yet'
+  await queueParts(db, ['home', 'championship', 'stats'])
+  await saveStandings(db, rows)
+  return 'saved'
+}
+
+export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof fetch = fetch): Promise<Outcome> {
+  if (job.dataset === 'calendar') throw new Error('no implementado')
+  const page = `race:${job.season}:${job.round}`
+
+  if (job.dataset === 'grid') {
+    const body = await get(job.source, `${OPENF1}/starting_grid?session_key=${job.sessionKey}`, fetcher)
+    const grid = body === undefined ? [] : parseGrid(body)
+    if (grid.length === 0) return 'not-yet'
+    await saveGrid(db, grid.map((g) => ({ ...g, season: job.season, round: job.round, kind: 'race', source: 'openf1' })))
+    return 'saved'
+  }
+
+  const url = `${JOLPICA}/${job.season}/${job.round}/${PATHS[job.dataset]}.json`
+
+  if (job.dataset === 'pit-stops') {
+    const bodies = await attempt(job.source, fetcher, (f) => fetchAllPages(url, async () => {}, f))
+    const stops = (bodies ?? []).flatMap(parsePitStops)
+    if (stops.length === 0) return 'not-yet'
+    checkRound(stops, job)
+    await queueParts(db, [page])
+    await savePitStops(db, stops)
+    return 'saved'
+  }
+
+  const body = await get(job.source, `${url}?limit=100`, fetcher)
+  if (body === undefined) return 'not-yet'
+  if (job.dataset === 'standings-drivers' || job.dataset === 'standings-constructors') {
+    // Una lista vacía no tiene ronda que comprobar: tampoco cierra.
+    return saveTable(db, job, body)
+  }
+
+  const parsed = job.dataset === 'quali' ? parseQualifying(body) : parseResults(body, 'race')
+  checkRound(parsed.results, job)
+  if (parsed.results.length < MIN_ROWS) return 'not-yet'
+  // Las partes van antes de guardar: si se corta en el medio, a lo sumo se rearma de más.
+  await queueParts(db, job.dataset === 'quali' ? [page] : [page, 'home', ...(await missingPages(db, job.season))])
+  await saveResults(db, parsed)
+  return 'saved'
+}

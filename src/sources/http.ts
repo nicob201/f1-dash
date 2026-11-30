@@ -4,13 +4,21 @@ export type FetchResult = { kind: 'ok'; body: unknown } | { kind: 'missing' } | 
 export const USER_AGENT = 'generic-client/1.0'
 const TIMEOUT_MS = 20_000
 
+export class HttpError extends Error {
+  constructor(readonly status: number, url: string) {
+    super(`HTTP ${status} en ${url}`)
+  }
+}
+/** Una página de un conjunto respondió 404 o 429: no se puede armar completo todavía. */
+export class NotReady extends Error {}
+
 export async function fetchJson(url: string, fetcher: typeof fetch = fetch): Promise<FetchResult> {
   const res = await fetcher(url, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(TIMEOUT_MS) })
   if (!res.ok) {
     await res.body?.cancel() // en Workers, un cuerpo sin leer retiene la conexión
     if (res.status === 404) return { kind: 'missing' }
     if (res.status === 429) return { kind: 'rate_limited' }
-    throw new Error(`HTTP ${res.status} en ${url}`)
+    throw new HttpError(res.status, url)
   }
   try {
     return { kind: 'ok', body: await res.json() }
@@ -28,7 +36,7 @@ export async function fetchAllPages(url: string, pause: () => Promise<void>, fet
     page.searchParams.set('limit', '100')
     page.searchParams.set('offset', String(offset))
     const res = await fetchJson(page.href, fetcher)
-    if (res.kind !== 'ok') throw new Error(`${res.kind} en ${page.href}`)
+    if (res.kind !== 'ok') throw new NotReady(`${res.kind} en ${page.href}`)
     const meta = (res.body as { MRData: { total: string; limit: string } }).MRData
     total = Number(meta.total)
     size = Number(meta.limit) // el que aplicó la fuente, que puede ser menor al pedido
