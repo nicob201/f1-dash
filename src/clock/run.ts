@@ -22,6 +22,8 @@ const NAMES: Record<Late['dataset'], string> = {
   race: 'el resultado de la carrera',
   'standings-drivers': 'la tabla de pilotos',
   'standings-constructors': 'la tabla de constructores',
+  'sprint-quali': 'la clasificación sprint',
+  sprint: 'el resultado de la sprint',
 }
 
 /** Con tantos intentos encima, algo la corta o la hace fallar. */
@@ -31,6 +33,8 @@ function lateText({ dataset, round }: Late): string {
   const what = `${NAMES[dataset]} de la ronda ${round}`
   const retry = 'Sigo probando cada 30 min.'
   if (dataset === 'quali-times') return `⏳ Pasaron 6 h y OpenF1 no dio ${what}. El aviso sale solo con los puestos. ${retry}`
+  // Puede no haber llegado, o tener un auto sin identificar.
+  if (dataset === 'sprint-quali') return `⏳ Pasaron 6 h y todavía no tengo ${what}. Si no llega antes de la sprint, ese aviso no sale. ${retry}`
   // Una tabla puede haber llegado y no cerrar: pasa mientras es la vieja, o por una sanción de puntos.
   return dataset.startsWith('standings')
     ? `⏳ Pasaron 6 h y ${what} no llegó o no cierra con el resultado. ${retry} Si hubo una sanción de puntos, hay que resolverlo a mano.`

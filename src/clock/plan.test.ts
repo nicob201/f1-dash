@@ -152,3 +152,77 @@ describe('los tiempos que Jolpica no trajo', () => {
     expect(run('2026-12-05T21:00:00Z').late).toEqual([{ dataset: 'quali-times', season: 2026, round: 23 }])
   })
 })
+
+describe('la sprint', () => {
+  // Ronda 17: clasif. sprint 10-09 12:30Z, sprint 10-10 09:00Z, carrera 10-11 12:00Z.
+  const weekend = parseCalendar(calendar).sessions
+    .filter((s) => s.round === 17)
+    .map((s) => (s.kind === 'sprint_quali' ? { ...s, openf1Key: 11379 } : s))
+  const run = (iso: string, have: string[] = [], list = weekend) => {
+    const now = new Date(iso)
+    return planDownloads({ sessions: list, have: new Set(have.map((d) => `2026:17:${d}`)), calendarSyncedAt: synced(now), now })
+  }
+  const of = (dataset: string, iso: string, have?: string[], list?: typeof weekend) =>
+    run(iso, have, list).jobs.filter((j) => j.dataset === dataset)
+  const asked = (dataset: string, iso: string, have?: string[]) => of(dataset, iso, have).length > 0
+
+  it('la clasificación sprint: desde su fin nominal, cada 5 minutos', () => {
+    expect(asked('sprint-quali', '2026-10-09T13:14:00Z')).toBe(false)
+    expect(of('sprint-quali', '2026-10-09T13:15:00Z')).toEqual([
+      { source: 'openf1', dataset: 'sprint-quali', season: 2026, round: 17, sessionKey: 11379 },
+    ])
+    expect(asked('sprint-quali', '2026-10-09T13:17:00Z')).toBe(false)
+    expect(asked('sprint-quali', '2026-10-09T13:20:00Z')).toBe(true)
+  })
+  it('pasadas 6 h, cada 30; a las 72 h, nunca más', () => {
+    expect(asked('sprint-quali', '2026-10-09T19:20:00Z')).toBe(false)
+    expect(asked('sprint-quali', '2026-10-09T19:45:00Z')).toBe(true)
+    expect(asked('sprint-quali', '2026-10-12T12:30:00Z')).toBe(false)
+  })
+  it('ni si ya está ni sin la clave', () => {
+    expect(asked('sprint-quali', '2026-10-09T13:15:00Z', ['sprint-quali'])).toBe(false)
+    const keyless = weekend.map((s) => ({ ...s, openf1Key: null }))
+    expect(of('sprint-quali', '2026-10-09T13:15:00Z', [], keyless)).toEqual([])
+    expect(of('sprint-grid', '2026-10-10T06:01:00Z', [], keyless)).toEqual([])
+  })
+  it('la grilla: de 3 h antes de la sprint a su inicio, un minuto corrida', () => {
+    expect(of('sprint-grid', '2026-10-10T06:01:00Z')).toEqual([
+      { source: 'openf1', dataset: 'sprint-grid', season: 2026, round: 17, sessionKey: 11379 },
+    ])
+    expect(asked('sprint-grid', '2026-10-10T06:00:00Z')).toBe(false)
+    expect(asked('sprint-grid', '2026-10-10T06:05:00Z')).toBe(false)
+    expect(asked('sprint-grid', '2026-10-10T06:06:00Z')).toBe(true)
+    expect(asked('sprint-grid', '2026-10-10T08:56:00Z')).toBe(true)
+    expect(asked('sprint-grid', '2026-10-10T09:01:00Z')).toBe(false)
+    expect(asked('sprint-grid', '2026-10-10T06:01:00Z', ['sprint-grid'])).toBe(false)
+  })
+  it('la grilla y la clasificación sprint no se pisan', () => {
+    const turns: Record<string, number> = {}
+    for (let t = Date.parse('2026-10-10T06:00:00Z'); t < Date.parse('2026-10-10T09:00:00Z'); t += 60_000) {
+      for (const j of run(new Date(t).toISOString()).jobs.filter((x) => x.source === 'openf1')) {
+        turns[j.dataset] = (turns[j.dataset] ?? 0) + 1
+      }
+    }
+    expect(turns).toEqual({ 'sprint-quali': 6, 'sprint-grid': 36 })
+  })
+  it('el resultado: de Jolpica, desde su fin nominal, cada 2 minutos', () => {
+    expect(asked('sprint', '2026-10-10T09:59:00Z')).toBe(false)
+    expect(of('sprint', '2026-10-10T10:00:00Z')).toEqual([{ source: 'jolpica', dataset: 'sprint', season: 2026, round: 17 }])
+    expect(asked('sprint', '2026-10-10T10:02:00Z')).toBe(true)
+    expect(asked('sprint', '2026-10-10T10:00:00Z', ['sprint'])).toBe(false)
+  })
+  it('las tablas esperan a la sprint', () => {
+    expect(asked('standings-drivers', '2026-10-11T14:02:00Z', ['quali', 'race'])).toBe(false)
+    expect(asked('standings-drivers', '2026-10-11T14:02:00Z', ['quali', 'race', 'sprint'])).toBe(true)
+    // Y no le sacan el turno: es lo que les falta para cerrar.
+    expect(run('2026-10-11T18:00:00Z', ['quali', 'race']).jobs.map((j) => j.dataset)).toContain('sprint')
+    expect(run('2026-10-11T20:00:00Z', ['quali', 'race']).late.map((l) => l.dataset)).toContain('standings-drivers')
+  })
+  it('la clasificación sprint y el resultado se atrasan a las 6 h; la grilla no avisa', () => {
+    const late = (iso: string, have: string[] = []) => run(iso, have).late.map((l) => l.dataset)
+    expect(late('2026-10-09T19:14:00Z')).toEqual([])
+    expect(late('2026-10-09T19:15:00Z')).toEqual(['sprint-quali'])
+    expect(late('2026-10-10T15:59:00Z', ['sprint-quali'])).toEqual([])
+    expect(late('2026-10-10T16:00:00Z', ['sprint-quali'])).toEqual(['sprint'])
+  })
+})

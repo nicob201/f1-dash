@@ -42,14 +42,23 @@ it('trae las tablas de la ronda anterior, para controlar las nuevas', async () =
   expect(new Set(s.data[0]!.standings.map((x) => x.round))).toEqual(new Set([20, 21]))
   expect(s.have.has('2026:20:standings-drivers')).toBe(false) // la 20 no está en la ventana
 })
-it('la grilla de la carrera y las paradas cuentan; la de la sprint no', async () => {
+it('cada grilla cuenta por separado, y las paradas', async () => {
   await save2026()
   await saveGrid(db, [{ season: 2026, round: 21, kind: 'sprint', carNumber: 1, position: 1, source: 'openf1' }])
-  expect((await loadClockState(db, now)).have.has('2026:21:grid')).toBe(false)
+  const sprintOnly = (await loadClockState(db, now)).have
+  expect([sprintOnly.has('2026:21:grid'), sprintOnly.has('2026:21:sprint-grid')]).toEqual([false, true])
   await saveGrid(db, [{ season: 2026, round: 21, kind: 'race', carNumber: 1, position: 1, source: 'openf1' }])
   await savePitStops(db, [{ season: 2026, round: 21, driverId: 'max_verstappen', stop: 1, lap: 20, duration: '2.4' }])
   const { have } = await loadClockState(db, now)
   expect([have.has('2026:21:grid'), have.has('2026:21:pit-stops')]).toEqual([true, true])
+})
+it('la clasificación sprint y el resultado de la sprint cuentan', async () => {
+  await save2026()
+  const results = season2026().results.filter((r) => r.kind === 'race')
+  await saveResults(db, { drivers: [], constructors: [], results: results.map((r) => ({ ...r, kind: 'sprint_quali' as const })) })
+  await saveResults(db, { drivers: [], constructors: [], results: results.map((r) => ({ ...r, kind: 'sprint' as const })) })
+  const { have } = await loadClockState(db, now)
+  expect([have.has('2026:21:sprint-quali'), have.has('2026:21:sprint')]).toEqual([true, true])
 })
 it('sin sesiones cerca no trae datos', async () => {
   await save2026()

@@ -41,8 +41,8 @@ export async function loadClockState(db: Db, now: Date): Promise<ClockState> {
       // La ronda anterior hace falta para saber si una tabla cierra.
       db.select().from(standings)
         .where(and(eq(standings.season, season), inArray(standings.round, [...rounds, ...rounds.map((r) => r - 1)]))),
-      db.select({ round: grids.round }).from(grids)
-        .where(and(eq(grids.season, season), eq(grids.kind, 'race'), inArray(grids.round, rounds))),
+      db.select({ round: grids.round, kind: grids.kind }).from(grids)
+        .where(and(eq(grids.season, season), inArray(grids.round, rounds))),
       db.selectDistinct({ round: pitStops.round }).from(pitStops)
         .where(and(eq(pitStops.season, season), inArray(pitStops.round, rounds))),
     ])
@@ -52,11 +52,11 @@ export async function loadClockState(db: Db, now: Date): Promise<ClockState> {
       if (rounds.includes(round)) have.add(`${season}:${round}:${dataset}`)
     }
     for (const r of results_) {
-      if (r.kind === 'quali' || r.kind === 'race') add(r.round, r.kind)
+      add(r.round, r.kind === 'sprint_quali' ? 'sprint-quali' : r.kind)
       if (r.kind === 'quali' && hasTimes([r])) add(r.round, 'quali-times')
     }
     for (const s of standings_) add(s.round, `standings-${s.kind}`)
-    for (const g of grids_) add(g.round, 'grid')
+    for (const g of grids_) add(g.round, g.kind === 'race' ? 'grid' : 'sprint-grid')
     for (const p of pits) add(p.round, 'pit-stops')
   }
 
