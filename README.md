@@ -7,7 +7,7 @@ Proyecto de un fan. No es un sitio oficial de la Fórmula 1. Datos: Jolpica y Op
 - Diseño: `docs/2026-11-25-f1-dash-design.md`
 - Planes: `docs/superpowers/plans/`
 
-**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado, la web está completa y el reloj (descarga de datos, avisos en el canal y actualización de la web) está desplegado, sin la sprint. Falta probarlo en vivo con el GP de Abu Dabi. El canal por ahora es privado, para probarlo con pocas personas.
+**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado, la web está completa y el reloj (descarga de datos, avisos en el canal y actualización de la web) está desplegado. Falta probarlo en vivo con el GP de Abu Dabi. La sprint está probada solo con respuestas guardadas: la primera prueba en vivo será en 2027. El canal por ahora es privado, para probarlo con pocas personas.
 
 ## Comandos
 
@@ -56,7 +56,9 @@ Un cron por minuto, que le pasa la hora a un Durable Object (`Clock`): ahí el p
 - `npx wrangler tail` muestra una línea `reloj …` por cada ejecución que hizo algo. Cuando un dato de OpenF1 todavía no está, otra línea `openf1 not-yet: …` dice el motivo.
 - Los avisos ya mandados están en la tabla `notices`. Para volver a mandar uno dudoso, borrar su fila mientras todavía le toque salir; para saltear uno, insertarla.
 - Si Jolpica publica la clasificación sin tiempos, los completa con OpenF1; el aviso los espera hasta 6 h. **Ojo:** `npm run seed` vuelve a guardar lo de Jolpica y borra esos tiempos.
-- Todavía no descarga la sprint: hay que sumarla antes de la temporada 2027.
+- Sprint: el aviso de la clasificación sprint sale solo antes de la sprint, y el de su resultado, solo antes de la carrera. Después el dato se carga igual en la web, sin avisar. Detalle en `docs/superpowers/specs/2026-11-30-sprint-design.md`.
+- La clasificación sprint sale de OpenF1 y cada auto se identifica por su número. Si uno no se conoce, espera al resultado de la sprint (el log dice cuáles faltan).
+- Al desplegar la sprint por primera vez, correr una vez `npm run snapshots -- --remote`: las páginas ya guardadas no tienen la sección «Clasificación sprint».
 
 ## Decisiones sobre las fuentes
 
