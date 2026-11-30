@@ -52,7 +52,7 @@ Un cron por minuto. Cada ejecución hace una sola clase de trabajo: manda un avi
 
 - `NOTIFY_FROM` (en `vars`): solo hay avisos de sesiones desde esa fecha.
 - `CHANNEL_ID` y `ADMIN_CHAT_ID` van como secretos (`npx wrangler secret put`). Sin `CHANNEL_ID` no se publica nada; sin `ADMIN_CHAT_ID`, las alertas solo quedan en el log. El bot tiene que ser administrador del canal.
-- Para frenar los avisos, `npx wrangler secret delete CHANNEL_ID`. Para apagar el reloj, sacar `triggers` de `wrangler.jsonc` y desplegar.
+- Para frenar los avisos, `npx wrangler secret delete CHANNEL_ID`. Para apagar el reloj, dejar `"triggers": { "crons": [] }` en `wrangler.jsonc` y desplegar. Sacar la línea no alcanza: Cloudflare conserva el cron anterior.
 - `npx wrangler tail` muestra una línea `reloj …` por cada ejecución que hizo algo.
 - Todavía no descarga la sprint: hay que sumarla antes de la temporada 2027.
 

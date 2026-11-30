@@ -143,6 +143,10 @@ it('una forma inesperada lanza y no escribe nada', async () => {
   expect(await queued()).toEqual([])
 })
 
+it('una grilla de 17 autos no se guarda: se publicaría como la oficial', async () => {
+  expect(await run(GRID, grid22.slice(0, 17))).toBe('not-yet')
+  expect(await count('grids')).toBe(0)
+})
 it('la grilla se guarda como de OpenF1 y no anota partes', async () => {
   const s = source(grid22)
   expect(await runDownload(db, GRID, now, s.fetcher)).toBe('saved')

@@ -3,6 +3,8 @@ import { drizzle } from 'drizzle-orm/d1'
 import { saveCalendar, saveResults, saveStandings } from '../db/save'
 import { season2026 } from '../notices/__fixtures__/season'
 import grid22 from '../sources/__fixtures__/of1-grid-11424.json'
+import quali22 from '../sources/__fixtures__/qualifying-2026-22.json'
+import { parseQualifying } from '../sources/jolpica'
 import { tick, type ClockEnv } from './run'
 import { markCalendarSynced, queueParts } from './state'
 
@@ -123,6 +125,57 @@ describe('avisos', () => {
     expect(await claimed()).not.toContain('2026:22:race-start')
     expect(errors(w.admin)[0]).toContain('No existe la ronda 22')
     expect(w.urls).toHaveLength(1)
+  })
+})
+
+describe('un aviso que falla no frena a los que siguen', () => {
+  /** Con la clasificación guardada, a la hora de largada hay dos avisos pendientes: primero ella. */
+  const twoDue = () => saveResults(db, parseQualifying(quali22))
+  /** Telegram rechaza solo el mensaje de la clasificación. */
+  const rejectingQuali = (w: ReturnType<typeof world>, status: number) =>
+    (async (url: string, init?: RequestInit) => {
+      const res = await w.fetcher(url, init)
+      return String(init?.body ?? '').includes('⏱️') && !String(init?.body).includes('"chat_id":"1"')
+        ? Response.json({ ok: false, description: "can't parse entities" }, { status })
+        : res
+    }) as typeof fetch
+
+  it('si Telegram rechaza ese mensaje con un 400, sale el siguiente', async () => {
+    await twoDue()
+    const w = world()
+    expect(await run(START, { ...w, fetcher: rejectingQuali(w, 400) })).toBe('reloj aviso 2026:22:race-start sent')
+    expect(w.channel).toHaveLength(2)
+    const keys = await claimed()
+    expect(keys).toContain('2026:22:race-start')
+    expect(keys).not.toContain('2026:22:quali')
+    expect(errors(w.admin)[0]).toContain('2026:22:quali')
+  })
+  it.each([401, 403, 429])('un %i es de todo el canal: no se prueba con otro', async (status) => {
+    await twoDue()
+    const w = world()
+    await run(START, { ...w, fetcher: rejectingQuali(w, status) })
+    expect(w.channel).toHaveLength(1)
+    expect(await claimed()).not.toContain('2026:22:race-start')
+  })
+  it('si ese mensaje no se puede armar, sale el siguiente', async () => {
+    // Una clasificación lista de una ronda que no está en el calendario: armarla lanza.
+    await env.DB.batch([
+      env.DB.prepare("insert into sessions (season, round, kind, starts_at) values (2026, 99, 'quali', ?)").bind(Date.parse('2026-11-28T00:00:00Z')),
+      env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position) values (2026, 99, 'quali', 'x', 'y', 1, 1)"),
+    ])
+    const w = world()
+    expect(await run(START, w)).toContain('aviso 2026:22:race-start sent')
+    expect(w.channel).toHaveLength(1)
+    expect(await claimed()).not.toContain('2026:99:quali')
+    expect(errors(w.admin)[0]).toContain('No existe la ronda 99')
+  })
+})
+
+describe('las alertas son privadas', () => {
+  it.each([CHANNEL, '@f1dash', '-42'])('con ADMIN_CHAT_ID %s no se manda ninguna', async (ADMIN_CHAT_ID) => {
+    const w = world()
+    await run('2026-11-29T01:00:00Z', w, { ADMIN_CHAT_ID })
+    expect([w.channel, w.admin, await claimed()]).toEqual([[], [], []])
   })
 })
 

@@ -47,7 +47,7 @@ Un cron por minuto (`* * * * *`). La hora es la programada del cron. Cada ejecuc
 
 Así los avisos nunca esperan a la web y no se suman costos de CPU en una misma ejecución. Si no hay nada, termina.
 
-Un aviso fallido no frena el resto *(autor, 2026-11-30, al aprobar el plan)*: si Telegram lo rechaza o el mensaje no se puede armar, la ejecución sigue con las descargas. Si no, el reintento de cada minuto las bloquearía.
+Un aviso fallido no frena el resto *(autor, 2026-11-30, al aprobar el plan)*: si Telegram lo rechaza o el mensaje no se puede armar, la ejecución sigue con las descargas. Si no, el reintento de cada minuto las bloquearía. Tampoco tapa a los avisos de atrás: si no se puede armar o Telegram responde 400 (un problema de ese texto), se prueba con el siguiente. Un 401, 403 o 429 vale para todo el canal y ahí se corta.
 
 Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotices`, que ya existe, y una nueva para las descargas. Ahí van los tests de la lógica.
 
@@ -75,7 +75,7 @@ Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotic
 
 **Respuestas que no son un error** *(propuesta)*: vacía, 404, 429, 5xx, tiempo agotado y el 401 que da OpenF1 durante una sesión en vivo. Se reintenta en el próximo turno, sin alertar.
 
-**Grilla:** se guarda solo la de OpenF1. Si no llegó a la largada, el aviso usa el orden de la clasificación con la aclaración, como ya hace el mensaje.
+**Grilla:** se guarda solo la de OpenF1, con 18 autos o más. Si no llegó a la largada, el aviso usa el orden de la clasificación con la aclaración, como ya hace el mensaje.
 
 ## 6. Avisos
 
@@ -128,7 +128,7 @@ Van a `ADMIN_CHAT_ID` por privado, sin secretos ni URLs con el token. Para no re
 3. Antes del jueves, un mensaje de prueba al canal, con el OK del autor.
 4. README y las secciones 5.3, 5.5 y 9 del diseño general, al día.
 
-Para apagarlo: quitar `CHANNEL_ID` frena los avisos; quitar el cron y desplegar frena todo.
+Para apagarlo: quitar `CHANNEL_ID` frena los avisos; desplegar con `"triggers": { "crons": [] }` frena todo (sin esa línea, Cloudflare conserva el cron).
 
 El Worker de medición sigue hasta después de Abu Dabi. Si el reloj recibe muchos más 429 que los medidos en Qatar, apagarlo es lo primero, porque pueden compartir IP *(propuesta)*.
 

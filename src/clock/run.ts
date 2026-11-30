@@ -48,8 +48,8 @@ export async function tick(env: ClockEnv, now: Date, fetcher: typeof fetch = fet
       const notice = await sendDueNotice(env, state, now, fetcher)
       if (!notice) return
       done.push(`aviso ${notice.key} ${notice.result}`)
-      // Uno rechazado se reintenta cada minuto: no puede frenar las descargas ni la web.
-      delivered = notice.result !== 'rejected'
+      // Uno que no salió se reintenta cada minuto: no puede frenar las descargas ni la web.
+      delivered = notice.result === 'sent' || notice.result === 'uncertain'
     })
     if (delivered) return summary()
 

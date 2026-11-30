@@ -151,7 +151,8 @@ export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof f
   if (job.dataset === 'grid') {
     const body = await get(job.source, `${OPENF1}/starting_grid?session_key=${job.sessionKey}`, fetcher)
     const grid = body === undefined ? [] : parseGrid(body)
-    if (grid.length === 0) return 'not-yet'
+    // Se guarda una sola vez y sale sin aclaración: a medias no sirve.
+    if (grid.length < MIN_ROWS) return 'not-yet'
     await saveGrid(db, grid.map((g) => ({ ...g, season: job.season, round: job.round, kind: 'race', source: 'openf1' })))
     return 'saved'
   }
