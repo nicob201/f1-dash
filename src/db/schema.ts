@@ -93,6 +93,18 @@ export const kv = sqliteTable('kv', {
   value: text().notNull(),
 })
 
+// Los avisos y las alertas que ya se mandaron: se reclaman antes de mandar, así salen a lo sumo una vez.
+export const notices = sqliteTable('notices', {
+  key: text().primaryKey(),
+  claimedAt: integer('claimed_at', { mode: 'timestamp_ms' }).notNull(),
+})
+
+// Las partes de la web que el reloj tiene que rearmar.
+export const pending = sqliteTable('pending', {
+  part: text().primaryKey(),
+  tries: integer().notNull().default(0),
+})
+
 // Uno por circuito, con la clave de Jolpica. No lleva temporada: se carga una vez (ver src/sources/circuits.ts).
 export const circuits = sqliteTable('circuits', {
   id: text().primaryKey(),

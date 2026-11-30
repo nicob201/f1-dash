@@ -5,7 +5,7 @@ import { parseCalendar, parseStandings } from '../sources/jolpica'
 import type { ResultRow, StandingRow } from '../types'
 import type { SeasonData } from './data'
 import { season2026 } from './__fixtures__/season'
-import { decideNotices, readyResults } from './decide'
+import { decideNotices, readyResults, tableAddsUp } from './decide'
 
 const { sessions } = parseCalendar(calendar)
 type Input = Parameters<typeof decideNotices>[0]
@@ -106,5 +106,18 @@ describe('qué resultado está listo', () => {
   })
   it('si falta guardar la sprint, tampoco cierra', () => {
     expect(raceReady(small([result(2, 'race', 25)], [...tables(1, 25), ...tables(2, 58)]), 2)).toBe(false)
+  })
+})
+
+describe('si una tabla cierra', () => {
+  const points = [{ points: 25 }]
+  it('la de la ronda 1 son los puntos de la fecha', () => {
+    expect(tableAddsUp(1, points, [], points)).toBe(true)
+  })
+  it('sin la anterior no se puede comprobar', () => {
+    expect(tableAddsUp(2, points, [], [])).toBe(false)
+  })
+  it('vacía nunca cierra', () => {
+    expect(tableAddsUp(22, [], points, [])).toBe(false)
   })
 })

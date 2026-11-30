@@ -24,23 +24,33 @@ const RESULT: Partial<Record<SessionKind, { type: NoticeType; kind: ResultKind }
   race: { type: 'race-result', kind: 'race' },
 }
 
-/**
- * El mensaje de la carrera lleva las tablas y puede anunciar al campeón, y no se corrige.
- * Que existan no alcanza: cada una tiene que ser la anterior más lo repartido en la sprint y la carrera.
- * Una sanción de puntos tampoco cierra: el aviso queda frenado hasta que el autor intervenga.
- */
-function standingsAddUp(d: SeasonData, round: number): boolean {
+type Tables = Pick<SeasonData, 'season' | 'results' | 'standings'>
+
+/** Una tabla cierra si es la anterior más lo repartido en la sprint y la carrera. En la ronda 1 no hay anterior: vale cero. */
+export function tableAddsUp(
+  round: number,
+  current: { points: number }[],
+  previous: { points: number }[],
+  awarded: { points: number | null }[],
+): boolean {
   const total = (rows: { points: number | null }[]) => rows.reduce((sum, r) => sum + (r.points ?? 0), 0)
-  const awarded = total([...resultsOf(d, round, 'sprint'), ...resultsOf(d, round, 'race')])
-  return (['drivers', 'constructors'] as const).every((kind) => {
-    const current = standingsOf(d, round, kind)
-    const previous = standingsOf(d, round - 1, kind) // en la ronda 1 no hay: vale cero
-    if (current.length === 0 || (round > 1 && previous.length === 0)) return false
-    return Math.abs(total(current) - total(previous) - awarded) < 0.001
-  })
+  if (current.length === 0 || (round > 1 && previous.length === 0)) return false
+  return Math.abs(total(current) - total(previous) - total(awarded)) < 0.001
 }
 
-export function readyResults(d: SeasonData): Ready {
+/**
+ * El mensaje de la carrera lleva las tablas y puede anunciar al campeón, y no se corrige.
+ * Que existan no alcanza: las dos tienen que cerrar.
+ * Una sanción de puntos tampoco cierra: el aviso queda frenado hasta que el autor intervenga.
+ */
+function standingsAddUp(d: Tables, round: number): boolean {
+  const awarded = [...resultsOf(d, round, 'sprint'), ...resultsOf(d, round, 'race')]
+  return (['drivers', 'constructors'] as const).every((kind) =>
+    tableAddsUp(round, standingsOf(d, round, kind), standingsOf(d, round - 1, kind), awarded),
+  )
+}
+
+export function readyResults(d: Tables): Ready {
   const sessions = new Map(d.results.map((r) => [`${r.round}:${r.kind}`, r]))
   const ready = new Set<string>()
   for (const { round, kind } of sessions.values()) {

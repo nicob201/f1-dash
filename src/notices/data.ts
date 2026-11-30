@@ -20,10 +20,10 @@ export function raceOf(d: SeasonData, round: number): RaceRow {
   return race
 }
 
-export const resultsOf = (d: SeasonData, round: number, kind: ResultKind): ResultRow[] =>
+export const resultsOf = (d: Pick<SeasonData, 'results'>, round: number, kind: ResultKind): ResultRow[] =>
   d.results.filter((r) => r.round === round && r.kind === kind).sort(byPosition)
 
-export const standingsOf = (d: SeasonData, round: number, kind: StandingRow['kind']): StandingRow[] =>
+export const standingsOf = (d: Pick<SeasonData, 'standings'>, round: number, kind: StandingRow['kind']): StandingRow[] =>
   d.standings.filter((s) => s.round === round && s.kind === kind).sort(byPosition)
 
 export const driverCode = (d: SeasonData, driverId: string): string =>
