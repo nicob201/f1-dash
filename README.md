@@ -55,12 +55,13 @@ Un cron por minuto, que le pasa la hora a un Durable Object (`Clock`): ahí el p
 - Para frenar los avisos, `npx wrangler secret delete CHANNEL_ID`. Para apagar el reloj, dejar `"triggers": { "crons": [] }` en `wrangler.jsonc` y desplegar. Sacar la línea no alcanza: Cloudflare conserva el cron anterior.
 - `npx wrangler tail` muestra una línea `reloj …` por cada ejecución que hizo algo.
 - Los avisos ya mandados están en la tabla `notices`. Para volver a mandar uno dudoso, borrar su fila mientras todavía le toque salir; para saltear uno, insertarla.
+- Si Jolpica publica la clasificación sin tiempos, los completa con OpenF1; el aviso los espera hasta 6 h. **Ojo:** `npm run seed` vuelve a guardar lo de Jolpica y borra esos tiempos.
 - Todavía no descarga la sprint: hay que sumarla antes de la temporada 2027.
 
 ## Decisiones sobre las fuentes
 
 - **Solo el reloj y la carga inicial consultan las fuentes.** La web y el bot leen la base.
-- **Jolpica** no tiene la clasificación sprint: sale de OpenF1. Responde 403 al `User-Agent` por defecto de Node y puede responder 429 antes de lo documentado.
+- **Jolpica** no tiene la clasificación sprint: sale de OpenF1. La clasificación de Qatar 2026 llegó sin tiempos; los puestos coincidían con los de OpenF1. Responde 403 al `User-Agent` por defecto de Node y puede responder 429 antes de lo documentado.
 - **OpenF1** responde 404 cuando todavía no hay datos.
 - **Cruce:** las sesiones, por tipo y hora con 12 horas de tolerancia; los pilotos, por número de auto.
 - **Guardado:** cada ronda se reemplaza entera para que entren las correcciones, y una respuesta vacía no borra nada.

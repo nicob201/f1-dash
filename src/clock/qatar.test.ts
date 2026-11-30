@@ -11,6 +11,7 @@ import constructorsStale from '../sources/__fixtures__/constructorstandings-2026
 import drivers22 from '../sources/__fixtures__/driverstandings-2026-22.json'
 import driversStale from '../sources/__fixtures__/driverstandings-2026-22-stale.json'
 import grid22 from '../sources/__fixtures__/of1-grid-11424.json'
+import of1Quali from '../sources/__fixtures__/of1-result-11424.json'
 import of1Sessions from '../sources/__fixtures__/of1-sessions-2026.json'
 import pits22 from '../sources/__fixtures__/pitstops-2026-22.json'
 import quali22 from '../sources/__fixtures__/qualifying-2026-22.json'
@@ -37,11 +38,18 @@ const JOLPICA: Record<string, [string, unknown][]> = {
   '22/pitstops': [['2026-11-29T19:00:00Z', pits22]],
 }
 const GRID_FROM = Date.parse('2026-11-28T21:08:00Z')
+// Otro supuesto: la medición no miró los tiempos de OpenF1. Jolpica en Qatar nunca los trajo.
+const TIMES_FROM = Date.parse('2026-11-28T23:55:00Z')
 
 function answer(url: URL, now: Date): Response {
   if (url.host === 'api.openf1.org') {
-    if (url.pathname !== '/v1/starting_grid' || url.searchParams.get('session_key') !== '11424') throw new Error(`inesperada ${url}`)
-    return now.getTime() >= GRID_FROM ? Response.json(grid22) : new Response('{}', { status: 404 })
+    const served: Record<string, [number, unknown]> = {
+      '/v1/starting_grid': [GRID_FROM, grid22],
+      '/v1/session_result': [TIMES_FROM, of1Quali],
+    }
+    const found = served[url.pathname]
+    if (!found || url.searchParams.get('session_key') !== '11424') throw new Error(`inesperada ${url}`)
+    return now.getTime() >= found[0] ? Response.json(found[1]) : new Response('{}', { status: 404 })
   }
   const path = url.pathname.replace('/ergast/f1/', '').replace('.json', '')
   if (path === '2026') return Response.json(calendar)
@@ -87,10 +95,12 @@ it('el fin de semana de Qatar sale solo', { timeout: 180_000 }, async () => {
   const keys = (await env.DB.prepare("select key from notices where key not like 'alert:%' order by claimed_at").all<{ key: string }>())
     .results.map((r) => r.key)
   expect(keys).toEqual(['2026:22:preview', '2026:22:quali', '2026:22:race-start', '2026:22:race-result'])
-  // La clasificación se baja a las 23:48 y el aviso sale en la ejecución siguiente.
+  // Los puestos se bajan a las 23:48; el aviso espera los tiempos (23:55) y sale en la ejecución siguiente.
   expect(channel.map((m) => m.at)).toEqual([
-    '2026-11-26T13:00', '2026-11-28T23:49', '2026-11-29T16:00', expect.stringMatching(/^2026-11-29T19:0/),
+    '2026-11-26T13:00', '2026-11-28T23:56', '2026-11-29T16:00', expect.stringMatching(/^2026-11-29T19:0/),
   ])
+  expect(channel[1]!.text).toContain('1:21.695')
+  expect(channel[1]!.text).not.toContain('—')
   expect(channel[2]!.text).toContain('Grilla de salida')
   expect(channel[2]!.text).not.toContain('según la clasificación')
   expect(channel[3]!.text).toContain('427')

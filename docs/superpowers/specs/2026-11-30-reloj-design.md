@@ -58,6 +58,7 @@ Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotic
 | Dato | Fuente | Desde | Cada | Hasta |
 |---|---|---|---|---|
 | Clasificación | Jolpica | inicio + 60 min | 2 min; 30 min pasadas 6 h | que llegue, o 72 h |
+| Tiempos de la clasificación, si Jolpica no los trajo | OpenF1 `session_result`, `session_key` de la clasificación | inicio + 60 min, con la clasificación guardada | 5 min; 30 min pasadas 6 h | que lleguen, o 72 h |
 | Grilla de carrera | OpenF1, `session_key` de la clasificación | 3 h antes de la largada | 5 min | que llegue, o la largada |
 | Resultado de carrera | Jolpica | inicio + 120 min | 2 min; 30 min pasadas 6 h | que llegue, o 72 h |
 | Tabla de pilotos, después la de constructores | Jolpica | con el resultado guardado | igual que el resultado | que cierre, o 72 h |
@@ -70,6 +71,8 @@ Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotic
 - Las de Jolpica de una carrera van en fila: una por vez, en el orden de la tabla. Si toca más de una de Jolpica en el mismo minuto, gana la sesión sobre el calendario y, entre sesiones, la más nueva. La grilla usa el cupo de OpenF1, así que no compite.
 - El calendario se pide para el año en curso y para el siguiente (la cuenta regresiva de la web, sección 6.1 del diseño general), un año por ejecución. Una respuesta vacía no borra nada y cuenta como carga buena: es un calendario sin publicar. A OpenF1 se le piden los `session_key` solo si a una sesión de los próximos 14 días le falta.
 
+**Tiempos de la clasificación** *(autor, 2026-11-30)*. La de Qatar 2026 llegó de Jolpica con los 22 puestos y ningún tiempo, y dos días después seguía igual. Si ninguna fila trae tiempos, se completan Q1, Q2 y Q3 desde OpenF1, cruzando por número de auto; puestos, pilotos y equipos quedan los de Jolpica. Se dan por completos cuando OpenF1 trae al menos 18 autos y el primero tiene Q3. En Qatar, los 22 puestos de las dos fuentes coincidían. La grilla les gana el turno de OpenF1. La carga manual (`seed`) vuelve a guardar lo de Jolpica y borra esos tiempos.
+
 **Las tablas se controlan antes de guardar** *(autor)*. Desde la largada, Jolpica sirve tablas rotuladas con la ronda nueva y datos de la anterior. Cada tabla se guarda solo si ya está el resultado de la carrera y sus puntos son los de la ronda anterior más lo repartido en la fecha. Es la regla que hoy frena el aviso (`standingsAddUp`); se aplica también al guardado, así que la web y `/campeonato` tampoco ven una tabla vieja. Una sanción de puntos la deja afuera: el reloj avisa al autor, que resuelve a mano. La carga manual (`seed`) no cambia.
 
 **Resultados a medias** *(autor, 2026-11-30)*: una clasificación o un resultado con menos de 18 filas (corren 22) se toma como pendiente.
@@ -81,6 +84,7 @@ Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotic
 ## 6. Avisos
 
 - Tabla nueva `notices` con la clave como primary key.
+- **La clasificación espera sus tiempos** *(autor, 2026-11-30)* hasta 6 h después del fin nominal. Después sale solo con los puestos, sin columna de tiempos.
 - **Orden:** armar el mensaje, reclamar la clave (`insert … on conflict do nothing returning`) y mandar. Así, el trabajo pesado pasa antes del reclamo y un corte por CPU no pierde el aviso.
 - Un aviso por ejecución. Si hay varios, salen en minutos seguidos, en orden.
 - Para armarlo se carga solo lo que usa: calendario y sesiones de la temporada, pilotos, equipos, resultados y grilla de la ronda, y tablas de esa ronda y la anterior.
@@ -93,7 +97,7 @@ Tabla nueva `pending`: la parte y cuántas veces se intentó.
 
 | Se guarda | Partes que se anotan |
 |---|---|
-| Clasificación | página de la carrera |
+| Clasificación, o sus tiempos | página de la carrera |
 | Resultado de carrera | página de la carrera, inicio |
 | Una tabla de campeonato | inicio, campeonato, stats |
 | Paradas | página de la carrera |
@@ -112,7 +116,7 @@ Tabla nueva `pending`: la parte y cuántas veces se intentó.
 
 Van a `ADMIN_CHAT_ID` por privado, sin secretos ni URLs con el token. Para no repetirlas se reclaman en `notices`, como los avisos.
 
-- **Dato que no llegó** *(autor)*: clasificación, resultado o tablas pasadas 6 h del fin nominal. Una vez por dato. El reloj sigue probando cada 30 min. No hay alerta por 429.
+- **Dato que no llegó** *(autor)*: clasificación, sus tiempos, resultado o tablas pasadas 6 h del fin nominal. Una vez por dato. El reloj sigue probando cada 30 min. No hay alerta por 429.
 - **Error** (respuesta que zod rechaza, un 4xx que no está en la lista de la sección 5, falla de la base, rechazo de Telegram): como mucho una por hora.
 - Si Cloudflare corta una ejecución por CPU, esa ejecución no puede avisar. Con una parte de la web sí se nota después: si ya lleva 3 intentos, se avisa antes de volver a armarla, una vez por día y por parte. Lo demás se ve en los logs.
 - Si la base está caída no se puede reclamar la alerta: sale igual, solo en el minuto en punto.

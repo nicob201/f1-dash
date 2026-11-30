@@ -2,7 +2,7 @@
 import { decidedAt } from '../champion'
 import { arDay, arTime, escapeHtml, finishingLabel, gpName, sessionLabel, teamName } from '../format/es'
 import type { ResultRow, StandingRow } from '../types'
-import { driverCode, raceOf, resultsOf, standingsOf, type SeasonData } from './data'
+import { driverCode, hasTimes, raceOf, resultsOf, standingsOf, type SeasonData } from './data'
 import type { NoticeType } from './decide'
 
 // Con "lenguaje", Telegram pone una barra con ese título: ahí va su botón de copiar y no tapa datos.
@@ -46,10 +46,12 @@ export function qualiMessage(d: SeasonData, round: number, kind: 'quali' | 'spri
   const title = kind === 'quali' ? 'clasificación' : 'clasificación sprint'
   const results = resultsOf(d, round, kind)
   const column = finishingColumn(results)
+  // Sin ningún tiempo, una columna de rayas no dice nada: van solo los puestos.
+  const timed = hasTimes(results)
   const lines = results.map((r) =>
-    row(column(r), driverCode(d, r.driverId), team(d, r.constructorId), `  ${r.q3 ?? r.q2 ?? r.q1 ?? '—'}`),
+    row(column(r), driverCode(d, r.driverId), team(d, r.constructorId), timed ? `  ${r.q3 ?? r.q2 ?? r.q1 ?? '—'}` : ''),
   )
-  return `⏱️ <b>${gp(d, round)}: ${title}</b>\n\n${pre('Tiempos', lines)}`
+  return `⏱️ <b>${gp(d, round)}: ${title}</b>\n\n${pre(timed ? 'Tiempos' : 'Puestos', lines)}`
 }
 
 export function startMessage(d: SeasonData, round: number, kind: 'race' | 'sprint'): string {

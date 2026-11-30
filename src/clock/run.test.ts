@@ -282,6 +282,14 @@ describe('descargas y web', () => {
   it('una ejecución que solo avisa un atraso también deja resumen', async () => {
     expect(await run('2026-11-29T01:01:00Z')).toBe('reloj atraso quali 2026:22')
   })
+  it('de los tiempos, el atraso aclara que el aviso sale sin ellos', async () => {
+    await saveResults(db, parseQualifying(quali22))
+    const w = world()
+    await run('2026-11-29T01:01:00Z', w, { CHANNEL_ID: undefined })
+    expect(w.admin).toEqual([
+      '⏳ Pasaron 6 h y OpenF1 no dio los tiempos de la clasificación de la ronda 22. El aviso sale solo con los puestos. Sigo probando cada 30 min.',
+    ])
+  })
   it('de una tabla, el atraso aclara que puede no cerrar', async () => {
     await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position, points) values (2026, 22, 'race', 'x', 'y', 1, 1, 25)").run()
     const w = world()

@@ -121,3 +121,20 @@ describe('si una tabla cierra', () => {
     expect(tableAddsUp(22, [], points, [])).toBe(false)
   })
 })
+
+describe('una clasificación sin tiempos', () => {
+  const d = season2026()
+  const bare = { ...d, results: d.results.map((r) => ({ ...r, q1: null, q2: null, q3: null })) }
+  const ready = readyResults(bare)
+  // Las Vegas: clasificó el 21/11 a las 04:00 UTC.
+  const at = (now: string) => keys(now, { ready, notifyFrom: new Date('2026-11-21T00:00:00Z') }).filter((k) => k.endsWith(':quali'))
+
+  it('espera los tiempos hasta 6 h después de su fin nominal', () => {
+    expect(at('2026-11-21T10:59:00Z')).toEqual([])
+    expect(at('2026-11-21T11:00:00Z')).toEqual(['2026:21:quali'])
+  })
+  it('con tiempos sale enseguida', () => {
+    const o = { ready: readyResults(d), notifyFrom: new Date('2026-11-21T00:00:00Z') }
+    expect(keys('2026-11-21T05:30:00Z', o)).toContain('2026:21:quali')
+  })
+})

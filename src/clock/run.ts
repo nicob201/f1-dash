@@ -18,6 +18,7 @@ export type ClockEnv = {
 
 const NAMES: Record<Late['dataset'], string> = {
   quali: 'la clasificación',
+  'quali-times': 'los tiempos de la clasificación',
   race: 'el resultado de la carrera',
   'standings-drivers': 'la tabla de pilotos',
   'standings-constructors': 'la tabla de constructores',
@@ -29,6 +30,7 @@ const STUCK = 3
 function lateText({ dataset, round }: Late): string {
   const what = `${NAMES[dataset]} de la ronda ${round}`
   const retry = 'Sigo probando cada 30 min.'
+  if (dataset === 'quali-times') return `⏳ Pasaron 6 h y OpenF1 no dio ${what}. El aviso sale solo con los puestos. ${retry}`
   // Una tabla puede haber llegado y no cerrar: pasa mientras es la vieja, o por una sanción de puntos.
   return dataset.startsWith('standings')
     ? `⏳ Pasaron 6 h y ${what} no llegó o no cierra con el resultado. ${retry} Si hubo una sanción de puntos, hay que resolverlo a mano.`

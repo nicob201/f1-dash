@@ -5,6 +5,7 @@ import { season2026 } from '../notices/__fixtures__/season'
 import { buildSnapshots } from '../snapshots/refresh'
 import calendar from '../sources/__fixtures__/calendar-2026.json'
 import of1Sessions from '../sources/__fixtures__/of1-sessions-2026.json'
+import of1Quali from '../sources/__fixtures__/of1-result-11424.json'
 import constructors22 from '../sources/__fixtures__/constructorstandings-2026-22.json'
 import constructorsStale from '../sources/__fixtures__/constructorstandings-2026-22-stale.json'
 import drivers22 from '../sources/__fixtures__/driverstandings-2026-22.json'
@@ -28,7 +29,7 @@ beforeEach(async () => {
 })
 
 const now = new Date('2026-11-29T19:00:00Z')
-const job = (dataset: Exclude<Dataset, 'grid'>, round = 22): Job => ({ source: 'jolpica', dataset, season: 2026, round })
+const job = (dataset: Exclude<Dataset, 'grid' | 'quali-times'>, round = 22): Job => ({ source: 'jolpica', dataset, season: 2026, round })
 const GRID: Job = { source: 'openf1', dataset: 'grid', season: 2026, round: 22, sessionKey: 11424 }
 
 /** Responde siempre lo mismo y anota las URLs pedidas. */
@@ -280,5 +281,51 @@ describe('calendario', () => {
   it('un 429 no marca la carga', async () => {
     expect(await run(JOB, {}, 429)).toBe('not-yet')
     expect(await marked()).toBe(0)
+  })
+})
+
+describe('tiempos de la clasificación desde OpenF1', () => {
+  const TIMES: Job = { source: 'openf1', dataset: 'quali-times', season: 2026, round: 22, sessionKey: 11424 }
+  const stored = () => env.DB.prepare(
+    "select driver_id, car_number, position, q1, q2, q3 from results where round = 22 and kind = 'quali' order by position",
+  ).all<Record<string, unknown>>().then((r) => r.results)
+
+  /** Como en Qatar: Jolpica trae los puestos y ningún tiempo. */
+  async function jolpicaWithoutTimes() {
+    await run(job('quali'), quali22)
+    await env.DB.prepare('delete from pending').run()
+  }
+
+  it('completa los tiempos por número de auto, sin tocar lo demás', async () => {
+    await jolpicaWithoutTimes()
+    const before = await stored()
+    expect(before.some((r) => r.q1 !== null)).toBe(false)
+    const s = source(of1Quali)
+    expect(await runDownload(db, TIMES, now, s.fetcher)).toBe('saved')
+    expect(s.urls).toEqual(['https://api.openf1.org/v1/session_result?session_key=11424'])
+    const after = await stored()
+    expect(after.map((r) => [r.driver_id, r.car_number, r.position])).toEqual(before.map((r) => [r.driver_id, r.car_number, r.position]))
+    expect(after[0]).toMatchObject({ driver_id: 'russell', q1: '1:22.557', q2: '1:22.079', q3: '1:21.695' })
+    expect(after.filter((r) => r.q1 !== null).length).toBeGreaterThanOrEqual(18)
+    expect(await queued()).toEqual(['race:2026:22'])
+  })
+  it('sin la clasificación guardada no hay a quién completar', async () => {
+    expect(await run(TIMES, of1Quali)).toBe('not-yet')
+    expect(await count('results where round = 22')).toBe(0)
+  })
+  const without = (edit: (rows: any[]) => any[]) => edit(structuredClone(of1Quali) as any[])
+  it.each([
+    ['17 autos', without((r) => r.slice(0, 17))],
+    ['ningún tiempo', without((r) => r.map((x) => ({ ...x, duration: [null, null, null] })))],
+    ['el primero sin Q3 todavía', without((r) => r.map((x) => (x.position === 1 ? { ...x, duration: [x.duration[0], x.duration[1], null] } : x)))],
+  ])('con %s es todavía no y no escribe', async (_, body) => {
+    await jolpicaWithoutTimes()
+    expect(await run(TIMES, body)).toBe('not-yet')
+    expect((await stored()).some((r) => r.q1 !== null)).toBe(false)
+    expect(await queued()).toEqual([])
+  })
+  it.each([401, 404, 429])('un %i es todavía no', async (status) => {
+    await jolpicaWithoutTimes()
+    expect(await run(TIMES, {}, status)).toBe('not-yet')
   })
 })

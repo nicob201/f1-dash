@@ -226,3 +226,14 @@ it('ancho, tamaño y escape', () => {
   expect(qualiMessage(evil, 21, 'quali')).toContain('&lt;x&gt;&amp;')
   expect(raceResultMessage(evil, 21, null)).not.toContain('<x>')
 })
+
+describe('clasificación sin ningún tiempo', () => {
+  it('sale solo con los puestos, sin columna de guiones', () => {
+    const data = top(d, 3)
+    const bare = { ...data, results: data.results.map((r) => ({ ...r, q1: null, q2: null, q3: null })) }
+    expect(qualiMessage(bare, 21, 'quali')).toBe(
+      '⏱️ <b>GP de Las Vegas: clasificación</b>\n\n<pre><code class="language-Puestos"> 1 ANT  Mercedes\n' +
+        ' 2 VER  Red Bull\n 3 RUS  Mercedes</code></pre>',
+    )
+  })
+})

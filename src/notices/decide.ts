@@ -1,12 +1,15 @@
 // Qué aviso toca ahora. Pura: compara el estado actual con lo ya enviado, así una corrida perdida se recupera en la siguiente.
 import { previewAt } from '../format/es'
 import type { ResultKind, SessionKind, SessionRow } from '../types'
-import { resultsOf, standingsOf, type SeasonData } from './data'
+import { hasTimes, resultsOf, standingsOf, type SeasonData } from './data'
 
 export type NoticeType = 'preview' | 'quali' | 'sprint-quali' | 'sprint-start' | 'sprint-result' | 'race-start' | 'race-result'
 export type Notice = { key: string; type: NoticeType; season: number; round: number }
-/** `temporada:ronda:kind` de las sesiones cuyo aviso de resultado ya se puede armar. */
+/** `temporada:ronda:kind` de las sesiones cuyo aviso de resultado ya se puede armar. Con `:sin-tiempos`, una clasificación que todavía no los tiene. */
 export type Ready = ReadonlySet<string>
+
+/** Cuánto se esperan los tiempos de la clasificación: 6 h desde su fin nominal (inicio + 60 min). */
+const TIMES_WAIT_MS = 7 * 60 * 60 * 1000
 
 /** Si el reloj estuvo caído, un aviso por horario sale solo hasta 30 minutos tarde. */
 const GRACE_MS = 30 * 60 * 1000
@@ -54,7 +57,9 @@ export function readyResults(d: Tables): Ready {
   const sessions = new Map(d.results.map((r) => [`${r.round}:${r.kind}`, r]))
   const ready = new Set<string>()
   for (const { round, kind } of sessions.values()) {
-    if (kind !== 'race' || standingsAddUp(d, round)) ready.add(`${d.season}:${round}:${kind}`)
+    if (kind === 'race' && !standingsAddUp(d, round)) continue
+    const bare = kind === 'quali' && !hasTimes(resultsOf(d, round, kind))
+    ready.add(`${d.season}:${round}:${kind}${bare ? ':sin-tiempos' : ''}`)
   }
   return ready
 }
@@ -85,8 +90,11 @@ export function decideNotices(input: {
     }
     // Los de resultado no vencen.
     const result = RESULT[kind]
-    if (result && now >= startsAt.getTime() && ready.has(`${season}:${round}:${result.kind}`)) {
-      add(result.type, startsAt.getTime())
+    if (result && now >= startsAt.getTime()) {
+      const key = `${season}:${round}:${result.kind}`
+      // Pasada la espera, sale con lo que haya: solo los puestos.
+      const waited = now >= startsAt.getTime() + TIMES_WAIT_MS
+      if (ready.has(key) || (waited && ready.has(`${key}:sin-tiempos`))) add(result.type, startsAt.getTime())
     }
   }
 

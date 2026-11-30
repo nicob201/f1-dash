@@ -7,7 +7,7 @@ import { tableAddsUp } from '../notices/decide'
 import { shownSeason } from '../snapshots/refresh'
 import { fetchAllPages, fetchJson, HttpError, NotReady } from '../sources/http'
 import { parseCalendar, parsePitStops, parseQualifying, parseResults, parseStandings } from '../sources/jolpica'
-import { matchSessionKeys, parseGrid, parseSessions } from '../sources/openf1'
+import { formatLap, matchSessionKeys, parseGrid, parseSessionResult, parseSessions } from '../sources/openf1'
 import type { RaceRow, SessionRow } from '../types'
 import { markCalendarSynced, queueParts } from './state'
 import type { Job } from './plan'
@@ -145,8 +145,28 @@ async function downloadCalendar(db: Db, season: number, now: Date, fetcher: type
   return 'saved'
 }
 
+/** Completa con OpenF1 los tiempos de una clasificación ya guardada. Puestos, pilotos y equipos quedan como vinieron. */
+async function downloadQualiTimes(db: Db, job: SessionJob & { source: 'openf1' }, fetcher: typeof fetch): Promise<Outcome> {
+  const body = await get(job.source, `${OPENF1}/session_result?session_key=${job.sessionKey}`, fetcher)
+  if (body === undefined) return 'not-yet'
+  const of1 = parseSessionResult(body)
+  const stored = await db.select().from(results)
+    .where(and(eq(results.season, job.season), eq(results.round, job.round), eq(results.kind, 'quali')))
+  const times = new Map(of1.map((r) => [r.carNumber, r.times]))
+  const rows = stored.map((r) => {
+    const [q1 = null, q2 = null, q3 = null] = times.get(r.carNumber) ?? []
+    return { ...r, q1: formatLap(q1), q2: formatLap(q2), q3: formatLap(q3) }
+  })
+  // El primero corre las tres tandas: sin su Q3 todavía faltan datos. Y se completan una sola vez.
+  if (of1.length < MIN_ROWS || !rows.find((r) => r.position === 1)?.q3) return 'not-yet'
+  await queueParts(db, [`race:${job.season}:${job.round}`])
+  await saveResults(db, { drivers: [], constructors: [], results: rows })
+  return 'saved'
+}
+
 export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof fetch = fetch): Promise<Outcome> {
   if (job.dataset === 'calendar') return downloadCalendar(db, job.season, now, fetcher)
+  if (job.dataset === 'quali-times') return downloadQualiTimes(db, job, fetcher)
   const page = `race:${job.season}:${job.round}`
 
   if (job.dataset === 'grid') {

@@ -10,7 +10,8 @@ const sessions = parseCalendar(calendar).sessions
 const synced = (now: Date) => new Map([[2026, now], [2027, now]])
 const plan = (iso: string, have: string[] = [], over: Partial<Parameters<typeof planDownloads>[0]> = {}) => {
   const now = new Date(iso)
-  return planDownloads({ sessions, have: new Set(have), calendarSyncedAt: synced(now), now, ...over })
+  // Los tiempos de la clasificación se dan por completos: tienen sus propios tests abajo.
+  return planDownloads({ sessions, have: new Set([...have, '2026:23:quali-times']), calendarSyncedAt: synced(now), now, ...over })
 }
 const jobs = (iso: string, have: string[] = [], over: Partial<Parameters<typeof planDownloads>[0]> = {}) =>
   plan(iso, have, over).jobs.map((j) => `${j.source}:${j.dataset}:${'round' in j ? j.round : j.season}`)
@@ -117,5 +118,37 @@ describe('atrasados', () => {
   })
   it('a las 72 h deja de avisar', () => {
     expect(late('2026-12-09T13:00:00Z', [])).toEqual([])
+  })
+})
+
+describe('los tiempos que Jolpica no trajo', () => {
+  const run = (iso: string, have: string[] = ['2026:23:quali']) => {
+    const now = new Date(iso)
+    return planDownloads({ sessions, have: new Set(have), calendarSyncedAt: synced(now), now })
+  }
+  const times = (iso: string, have?: string[]) => run(iso, have).jobs.filter((j) => j.dataset === 'quali-times')
+
+  it('se le piden a OpenF1, cada 5 minutos, con la clave de la clasificación', () => {
+    expect(times('2026-12-05T15:00:00Z')).toEqual([
+      { source: 'openf1', dataset: 'quali-times', season: 2026, round: 23, sessionKey: 11432 },
+    ])
+    expect(times('2026-12-05T15:02:00Z')).toEqual([])
+    expect(times('2026-12-05T15:05:00Z')).toHaveLength(1)
+  })
+  it('pasadas 6 h, cada 30; a las 72 h, nunca más', () => {
+    expect(times('2026-12-05T21:05:00Z')).toEqual([])
+    expect(times('2026-12-05T21:30:00Z')).toHaveLength(1)
+    expect(times('2026-12-08T14:00:00Z')).toEqual([])
+  })
+  it('solo si la clasificación ya está y le faltan', () => {
+    expect(times('2026-12-05T15:00:00Z', [])).toEqual([])
+    expect(times('2026-12-05T15:00:00Z', ['2026:23:quali', '2026:23:quali-times'])).toEqual([])
+  })
+  it('la grilla les gana el turno de OpenF1', () => {
+    expect(run('2026-12-06T10:00:00Z').jobs.filter((j) => j.source === 'openf1').map((j) => j.dataset)).toEqual(['grid'])
+  })
+  it('pasadas 6 h son un atraso', () => {
+    expect(run('2026-12-05T20:59:00Z').late).toEqual([])
+    expect(run('2026-12-05T21:00:00Z').late).toEqual([{ dataset: 'quali-times', season: 2026, round: 23 }])
   })
 })

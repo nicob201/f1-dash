@@ -1,14 +1,14 @@
 // Qué se descarga en esta ejecución y qué dato está atrasado. Pura, como decideNotices.
 import type { SessionRow } from '../types'
 
-export type Dataset = 'quali' | 'grid' | 'race' | 'standings-drivers' | 'standings-constructors' | 'pit-stops'
+export type Dataset = 'quali' | 'quali-times' | 'grid' | 'race' | 'standings-drivers' | 'standings-constructors' | 'pit-stops'
 /** `temporada:ronda:dataset` de lo que ya está guardado. */
 export type Have = ReadonlySet<string>
 export type Job =
-  | { source: 'jolpica'; dataset: Exclude<Dataset, 'grid'>; season: number; round: number }
-  | { source: 'openf1'; dataset: 'grid'; season: number; round: number; sessionKey: number }
+  | { source: 'jolpica'; dataset: Exclude<Dataset, 'grid' | 'quali-times'>; season: number; round: number }
+  | { source: 'openf1'; dataset: 'grid' | 'quali-times'; season: number; round: number; sessionKey: number }
   | { source: 'jolpica'; dataset: 'calendar'; season: number }
-export type Late = { dataset: 'quali' | 'race' | 'standings-drivers' | 'standings-constructors'; season: number; round: number }
+export type Late = { dataset: 'quali' | 'quali-times' | 'race' | 'standings-drivers' | 'standings-constructors'; season: number; round: number }
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -16,7 +16,7 @@ const GIVE_UP = 72 * HOUR
 const LATE = 6 * HOUR
 const GRID_WINDOW = 3 * HOUR
 
-type SessionDataset = Exclude<Dataset, 'grid'>
+type SessionDataset = Exclude<Dataset, 'grid' | 'quali-times'>
 // Qué trae cada sesión, en el orden en que se pide, y cuánto después del inicio termina.
 const RESULTS: Partial<Record<SessionRow['kind'], { end: number; chain: SessionDataset[] }>> = {
   quali: { end: 60 * MINUTE, chain: ['quali'] },
@@ -54,6 +54,15 @@ export function planDownloads(input: {
 
     const results = RESULTS[s.kind]
     if (!results) continue
+
+    // Los tiempos que Jolpica no trajo salen de OpenF1. La grilla va antes: se agrega primero, por ser la carrera.
+    if (s.kind === 'quali' && !missing('quali') && missing('quali-times') && now < start + GIVE_UP) {
+      const from = start + results.end
+      if (s.openf1Key && now >= from && onTurn(now, from, now < from + LATE ? 5 : 30)) {
+        openf1.push({ source: 'openf1', dataset: 'quali-times', season, round, sessionKey: s.openf1Key })
+      }
+      if (now >= from + LATE) late.push({ dataset: 'quali-times', season, round })
+    }
     const from = start + results.end
     const dataset = results.chain.find(missing)
     if (!dataset || now < from || now >= start + GIVE_UP) continue

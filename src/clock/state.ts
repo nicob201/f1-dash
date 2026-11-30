@@ -2,7 +2,7 @@
 import { and, asc, eq, gte, inArray, like, lt, lte, sql } from 'drizzle-orm'
 import type { Db } from '../db/save'
 import { grids, kv, notices, pending, pitStops, results, sessions, standings } from '../db/schema'
-import type { SeasonData } from '../notices/data'
+import { hasTimes, type SeasonData } from '../notices/data'
 import type { SessionRow } from '../types'
 import type { Dataset, Have } from './plan'
 
@@ -51,7 +51,10 @@ export async function loadClockState(db: Db, now: Date): Promise<ClockState> {
     const add = (round: number, dataset: Dataset) => {
       if (rounds.includes(round)) have.add(`${season}:${round}:${dataset}`)
     }
-    for (const r of results_) if (r.kind === 'quali' || r.kind === 'race') add(r.round, r.kind)
+    for (const r of results_) {
+      if (r.kind === 'quali' || r.kind === 'race') add(r.round, r.kind)
+      if (r.kind === 'quali' && hasTimes([r])) add(r.round, 'quali-times')
+    }
     for (const s of standings_) add(s.round, `standings-${s.kind}`)
     for (const g of grids_) add(g.round, 'grid')
     for (const p of pits) add(p.round, 'pit-stops')

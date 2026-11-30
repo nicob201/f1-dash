@@ -25,7 +25,15 @@ it('lee solo la ventana', async () => {
   expect(s.sessions[0]!.startsAt).toBeInstanceOf(Date)
   expect(s.data.map((d) => d.season)).toEqual([2026])
   expect(new Set(s.data[0]!.results.map((r) => r.round))).toEqual(new Set([21]))
-  expect([...s.have].sort()).toEqual(['2026:21:quali', '2026:21:race', '2026:21:standings-constructors', '2026:21:standings-drivers'])
+  expect([...s.have].sort()).toEqual([
+    '2026:21:quali', '2026:21:quali-times', '2026:21:race', '2026:21:standings-constructors', '2026:21:standings-drivers',
+  ])
+})
+it('una clasificación sin ningún tiempo no cuenta como con tiempos', async () => {
+  await save2026()
+  await env.DB.prepare("update results set q1 = null, q2 = null, q3 = null where kind = 'quali'").run()
+  const { have } = await loadClockState(db, now)
+  expect([have.has('2026:21:quali'), have.has('2026:21:quali-times')]).toEqual([true, false])
 })
 it('trae las tablas de la ronda anterior, para controlar las nuevas', async () => {
   await save2026()

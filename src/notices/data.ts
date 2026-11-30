@@ -26,6 +26,9 @@ export const resultsOf = (d: Pick<SeasonData, 'results'>, round: number, kind: R
 export const standingsOf = (d: Pick<SeasonData, 'standings'>, round: number, kind: StandingRow['kind']): StandingRow[] =>
   d.standings.filter((s) => s.round === round && s.kind === kind).sort(byPosition)
 
+/** Jolpica puede publicar la clasificación solo con los puestos, como en Qatar 2026. */
+export const hasTimes = (rows: Pick<ResultRow, 'q1' | 'q2' | 'q3'>[]): boolean => rows.some((r) => r.q1 || r.q2 || r.q3)
+
 export const driverCode = (d: SeasonData, driverId: string): string =>
   d.drivers.find((x) => x.driverId === driverId)?.code ?? driverId.slice(0, 3).toUpperCase()
 
