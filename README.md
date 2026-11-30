@@ -7,7 +7,7 @@ Proyecto de un fan. No es un sitio oficial de la Fórmula 1. Datos: Jolpica y Op
 - Diseño: `docs/2026-11-25-f1-dash-design.md`
 - Planes: `docs/superpowers/plans/`
 
-**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado. La web está completa: inicio, carreras con el trazado de cada circuito, campeonato con el gráfico de puntos y stats. Falta el reloj (descarga de datos y publicación en el canal). Mientras no esté el reloj, los datos se actualizan a mano con `npm run seed -- --remote`.
+**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado, la web está completa y el reloj (descarga de datos, avisos en el canal y actualización de la web) está construido, sin la sprint. Falta desplegarlo y probarlo en el GP de Abu Dabi.
 
 ## Comandos
 
@@ -45,6 +45,16 @@ Los secretos del Worker (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`) se car
 Para enviar, `.dev.vars` (ignorado por git) necesita `TELEGRAM_BOT_TOKEN` y `ADMIN_CHAT_ID`. `--enviar` se niega a mandar a un canal o grupo.
 
 `package.json` deniega los scripts de instalación (`allowScripts`): `esbuild` y `workerd` funcionan con sus binarios opcionales.
+
+## El reloj
+
+Un cron por minuto. Cada ejecución hace una sola clase de trabajo: manda un aviso, hace las descargas que toquen o rearma una parte de la web. El detalle está en `docs/superpowers/specs/2026-11-30-reloj-design.md`.
+
+- `NOTIFY_FROM` (en `vars`): solo hay avisos de sesiones desde esa fecha.
+- `CHANNEL_ID` y `ADMIN_CHAT_ID` van como secretos (`npx wrangler secret put`). Sin `CHANNEL_ID` no se publica nada; sin `ADMIN_CHAT_ID`, las alertas solo quedan en el log. El bot tiene que ser administrador del canal.
+- Para frenar los avisos, `npx wrangler secret delete CHANNEL_ID`. Para apagar el reloj, sacar `triggers` de `wrangler.jsonc` y desplegar.
+- `npx wrangler tail` muestra una línea `reloj …` por cada ejecución que hizo algo.
+- Todavía no descarga la sprint: hay que sumarla antes de la temporada 2027.
 
 ## Decisiones sobre las fuentes
 

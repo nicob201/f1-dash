@@ -47,6 +47,8 @@ Un cron por minuto (`* * * * *`). La hora es la programada del cron. Cada ejecuc
 
 Así los avisos nunca esperan a la web y no se suman costos de CPU en una misma ejecución. Si no hay nada, termina.
 
+Un aviso fallido no frena el resto *(autor, 2026-11-30, al aprobar el plan)*: si Telegram lo rechaza o el mensaje no se puede armar, la ejecución sigue con las descargas. Si no, el reintento de cada minuto las bloquearía.
+
 Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotices`, que ya existe, y una nueva para las descargas. Ahí van los tests de la lógica.
 
 **Qué se lee cada minuto** *(propuesta)*: solo las sesiones que empezaron hace 72 horas o menos o que empiezan en las próximas 48, los avisos ya reclamados, y qué datos hay de esas rondas. Nunca la temporada entera. Consecuencia: **a las 72 horas el reloj abandona una sesión**. Un aviso de resultado cuyos datos aparezcan después no se publica. Esto cambia el "los avisos de resultado no vencen" del diseño general.
@@ -68,6 +70,8 @@ Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotic
 - El calendario se pide para el año en curso y para el siguiente (la cuenta regresiva de la web, sección 6.1 del diseño general), un año por ejecución. Una respuesta vacía no borra nada y cuenta como carga buena: es un calendario sin publicar. A OpenF1 se le piden los `session_key` solo si a una sesión de los próximos 14 días le falta.
 
 **Las tablas se controlan antes de guardar** *(autor)*. Desde la largada, Jolpica sirve tablas rotuladas con la ronda nueva y datos de la anterior. Cada tabla se guarda solo si ya está el resultado de la carrera y sus puntos son los de la ronda anterior más lo repartido en la fecha. Es la regla que hoy frena el aviso (`standingsAddUp`); se aplica también al guardado, así que la web y `/campeonato` tampoco ven una tabla vieja. Una sanción de puntos la deja afuera: el reloj avisa al autor, que resuelve a mano. La carga manual (`seed`) no cambia.
+
+**Resultados a medias** *(autor, 2026-11-30)*: una clasificación o un resultado con menos de 18 filas (corren 22) se toma como pendiente.
 
 **Respuestas que no son un error** *(propuesta)*: vacía, 404, 429, 5xx, tiempo agotado y el 401 que da OpenF1 durante una sesión en vivo. Se reintenta en el próximo turno, sin alertar.
 
@@ -96,6 +100,7 @@ Tabla nueva `pending`: la parte y cuántas veces se intentó.
 | Calendario con cambios | inicio, campeonato, stats y todas las páginas de carrera de esa temporada. Si es la temporada siguiente, solo el inicio |
 | Calendario sin cambios | ninguna |
 
+- **Temporada nueva** *(autor, 2026-11-30)*: con cada resultado de carrera se anotan además las páginas del calendario que todavía no existen. Sin esto, las de 2027 no se crearían si el calendario no vuelve a cambiar.
 - Las partes se anotan **antes** de guardar los datos: si algo se corta en el medio, a lo sumo se rearma de más.
 - Una parte por ejecución, primero la de menos intentos. El intento se suma antes de armarla, así una que falle o se corte pasa atrás y no traba al resto. Se borra de la lista cuando quedó guardada.
 - Cada parte lee solo lo que usa. Los JSON no cambian de forma: para los mismos datos, rearmar por partes da lo mismo que `buildSnapshots`, que sigue para los scripts.

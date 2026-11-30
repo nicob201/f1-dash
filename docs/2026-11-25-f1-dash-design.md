@@ -186,6 +186,8 @@ Igual que en Boca Dash: **el reloj consulta, la web lee.** Solo el reloj habla c
 
 ### 5.3 El reloj
 
+*(Cambiado el 2026-11-30: los ritmos, las alertas y el vencimiento de los avisos son los de `docs/superpowers/specs/2026-11-30-reloj-design.md`, que manda donde difiere de esta sección y de la 5.5.)*
+
 Un Cron Trigger cada minuto (`* * * * *`). En cada ejecución:
 
 1. **Decide qué toca**, con una función pura: `decide(calendario, datos guardados, avisos enviados, ahora)` → avisos a mandar y datos a buscar. Sin I/O, con `ahora` como parámetro. Ahí viven los tests de la lógica.
@@ -207,7 +209,7 @@ Igual que en Boca Dash: cada aviso tiene una clave (por ejemplo `2026:22:race-st
 ### 5.5 Errores
 
 - Si zod falla al validar una respuesta, no se escribe nada y se alerta al admin por Telegram, como mucho una vez por hora (igual que el `fail()` de Boca Dash).
-- Un 429 de Jolpica no es un error grave: se reintenta en la próxima ventana de consulta. Si se repite durante una hora, alerta al admin.
+- Un 429 de Jolpica no es un error grave: se reintenta en la próxima ventana de consulta, sin alerta. Lo que se avisa es un dato que no llegó a tiempo. *(Cambiado por el autor el 2026-11-30.)*
 - El reloj nunca lanza una excepción sin atrapar. Cada ejecución termina con un resumen en el log.
 
 ### 5.6 Modelo de datos (propuesta)
@@ -381,7 +383,7 @@ Los nombres del canal y del subdominio `workers.dev` van por variables de entorn
 
 Las dos carreras que quedan de 2026 (Qatar el 29/11 y Abu Dabi el 6/12) sirven para medir esto con datos reales antes de construir lo que depende de cada punto.
 
-1. **Jolpica desde las IPs de Cloudflare.** El límite de Jolpica es por IP, y los Workers salen por IPs compartidas con otros clientes de Cloudflare, así que podríamos recibir 429 por culpa de otros. Hay que verificarlo en la primera tarea, con un Worker de prueba. Plan B: mover la descarga a un GitHub Action programado que escriba en D1 por su API HTTP. *(**Se cumplió**, medido del 2026-11-25 21:50 al 2026-11-26 21:00 UTC con `_lab/f1-dash-medicion`: con 6 pedidos por hora, 125 de 140 respondieron 429, con rachas de más de 3 horas; el mismo pedido desde una conexión hogareña respondió 200. Pendiente de decidir el rediseño.)*
+1. **Jolpica desde las IPs de Cloudflare.** El límite de Jolpica es por IP, y los Workers salen por IPs compartidas con otros clientes de Cloudflare, así que podríamos recibir 429 por culpa de otros. Hay que verificarlo en la primera tarea, con un Worker de prueba. Plan B: mover la descarga a un GitHub Action programado que escriba en D1 por su API HTTP. *(**Se cumplió**, medido del 2026-11-25 21:50 al 2026-11-26 21:00 UTC con `_lab/f1-dash-medicion`: con 6 pedidos por hora, 125 de 140 respondieron 429, con rachas de más de 3 horas; el mismo pedido desde una conexión hogareña respondió 200. Pendiente de decidir el rediseño.)* *(**Decidido el 2026-11-30:** la descarga queda en el Worker. En Qatar llegaron desde Cloudflare los seis datos medidos: en las URLs de clasificación y resultado los bloqueos duraron 6 y 4 minutos como máximo, aunque la consulta de control siguió en 90 % de 429. La clasificación apareció 4 h 48 después de su fin nominal y el resultado, 20 minutos. Jolpica sirvió desde la largada tablas rotuladas con la ronda nueva y datos de la anterior. La grilla de OpenF1 coincidió en 22 de 22. Abu Dabi lo confirma.)*
 2. **Cuánto tarda Jolpica en publicar resultados y tablas** después de cada sesión. No está documentado, y de eso depende a qué hora sale el mensaje de cierre. Se mide este fin de semana con un script que consulte cada pocos minutos y anote cuándo aparece cada dato. Si tarda horas, plan B: armar el resultado con `session_result` de OpenF1 (verificado que existe) y sumar los puntos nosotros.
 3. **Cuándo publica OpenF1 la grilla** (antes de la carrera o recién después), si tiene la de la sprint y si restringe el acceso sin login mientras hay una sesión en vivo. *(2026-11-26: la de la sprint está, con el `session_key` de la clasificación sprint; en Singapur coincide en los 22 con Jolpica. El resto se mide en Qatar con el Worker `_lab/f1-dash-medicion`.)*
 4. **La Cache API en `*.workers.dev`.** No es bloqueante, porque los snapshots ya resuelven la carga (sección 6.3).
