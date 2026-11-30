@@ -7,22 +7,13 @@ import { loadSeason } from '../src/db/queries'
 import { commandReply } from '../src/notices/commands'
 import type { SeasonData } from '../src/notices/data'
 import type { NoticeType } from '../src/notices/decide'
-import * as messages from '../src/notices/messages'
+import { noticeText } from '../src/notices/messages'
 import { isPrivateChat, sendMessage } from '../src/telegram'
 import { openDb } from './db'
 
 const SEASON = 2026
 const LINKS = { channel: null, webUrl: null }
-
-const NOTICES: Record<NoticeType, (d: SeasonData, round: number) => string> = {
-  preview: messages.previewMessage,
-  quali: (d, round) => messages.qualiMessage(d, round, 'quali'),
-  'sprint-quali': (d, round) => messages.qualiMessage(d, round, 'sprint_quali'),
-  'sprint-start': (d, round) => messages.startMessage(d, round, 'sprint'),
-  'sprint-result': messages.sprintResultMessage,
-  'race-start': (d, round) => messages.startMessage(d, round, 'race'),
-  'race-result': (d, round) => messages.raceResultMessage(d, round, LINKS.webUrl),
-}
+const NOTICE_TYPES: NoticeType[] = ['preview', 'quali', 'sprint-quali', 'sprint-start', 'sprint-result', 'race-start', 'race-result']
 
 function fail(message: string): never {
   console.error(message)
@@ -70,8 +61,8 @@ const token = send ? botToken() : ''
 
 const [what = '', roundArg] = args.filter((a) => !a.startsWith('--'))
 const isCommand = what.startsWith('/')
-if (!isCommand && !(Object.hasOwn(NOTICES, what) && Number(roundArg) > 0)) {
-  console.error(`Uso: npm run avisos -- <aviso> <ronda>\n  avisos: ${Object.keys(NOTICES).join(', ')}`)
+if (!isCommand && !(NOTICE_TYPES.includes(what as NoticeType) && Number(roundArg) > 0)) {
+  console.error(`Uso: npm run avisos -- <aviso> <ronda>\n  avisos: ${NOTICE_TYPES.join(', ')}`)
   console.error('o:   npm run avisos -- /start | /proxima | /ultima | /campeonato')
   process.exit(1)
 }
@@ -80,7 +71,7 @@ const { db, dispose } = await openDb(false)
 try {
   const data = await loadSeason(db, SEASON)
   if (data.races.length === 0) throw new Error('La base local está vacía: correr las migraciones y npm run seed')
-  const text = isCommand ? commandReply(what, data, new Date(), LINKS) : NOTICES[what as NoticeType](data, Number(roundArg))
+  const text = isCommand ? commandReply(what, data, new Date(), LINKS) : noticeText(what as NoticeType, data, Number(roundArg), LINKS.webUrl)
   console.log(text)
   if (send) {
     const result = await sendMessage(token, chatId, text)

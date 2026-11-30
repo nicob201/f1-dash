@@ -1,0 +1,190 @@
+import { env } from 'cloudflare:workers'
+import { drizzle } from 'drizzle-orm/d1'
+import { saveCalendar, saveResults, saveStandings } from '../db/save'
+import { season2026 } from '../notices/__fixtures__/season'
+import grid22 from '../sources/__fixtures__/of1-grid-11424.json'
+import { tick, type ClockEnv } from './run'
+import { markCalendarSynced, queueParts } from './state'
+
+const db = drizzle(env.DB)
+beforeEach(async () => {
+  const tables = ['races', 'sessions', 'drivers', 'constructors', 'results', 'standings', 'pit_stops', 'grids', 'kv', 'circuits', 'notices', 'pending']
+  await env.DB.batch(tables.map((t) => env.DB.prepare(`delete from ${t}`)))
+  const d = season2026()
+  await saveCalendar(db, d.races, d.sessions)
+  await saveResults(db, d)
+  await saveStandings(db, d.standings)
+})
+
+const CHANNEL = '-1001'
+const ADMIN = '1'
+const base: ClockEnv = {
+  DB: env.DB, TELEGRAM_BOT_TOKEN: 't', CHANNEL_ID: CHANNEL, ADMIN_CHAT_ID: ADMIN, NOTIFY_FROM: '2026-11-26T00:00:00Z',
+}
+const PREVIEW = '2026-11-26T13:00:00Z'
+/** A esta hora toca el aviso de largada y, como la clasificación no llegó, también su descarga. */
+const START = '2026-11-29T16:00:00Z'
+
+type World = { channel?: number | 'timeout'; jolpica?: unknown; openf1?: unknown }
+function world(o: World = {}) {
+  const channel: string[] = []
+  const admin: string[] = []
+  const urls: string[] = []
+  const fetcher = (async (input: string, init?: RequestInit) => {
+    const url = String(input)
+    if (url.includes('api.telegram.org')) {
+      const { chat_id, text } = JSON.parse(String(init!.body)) as { chat_id: string; text: string }
+      ;(chat_id === CHANNEL ? channel : admin).push(text)
+      if (chat_id !== CHANNEL || o.channel === undefined) return Response.json({ ok: true })
+      if (o.channel === 'timeout') throw new DOMException('timeout', 'TimeoutError')
+      return Response.json({ ok: false, description: 'bot is not a member' }, { status: o.channel })
+    }
+    urls.push(url)
+    const body = url.includes('openf1') ? o.openf1 : o.jolpica
+    return body === undefined ? new Response('{}', { status: 404 }) : Response.json(body)
+  }) as typeof fetch
+  return { fetcher, channel, admin, urls }
+}
+
+/** Con los dos calendarios al día, para que no se metan en la cuenta. */
+async function run(at: string, w = world(), over: Partial<ClockEnv> = {}) {
+  const now = new Date(at)
+  for (const year of [2026, 2027]) await markCalendarSynced(db, year, now)
+  return tick({ ...base, ...over }, now, w.fetcher)
+}
+
+const claimed = async () => (await env.DB.prepare('select key from notices order by key').all<{ key: string }>()).results.map((r) => r.key)
+const queued = async () => (await env.DB.prepare('select part, tries from pending order by part').all()).results
+const errors = (admin: string[]) => admin.filter((t) => t.startsWith('⚠️'))
+
+describe('avisos', () => {
+  it('manda el aviso al canal y no hace nada más en esa ejecución', async () => {
+    const w = world()
+    await queueParts(db, ['home'])
+    expect(await run(START, w)).toBe('reloj aviso 2026:22:race-start sent')
+    expect(w.channel).toHaveLength(1)
+    expect(w.channel[0]).toContain('Hora de largada')
+    expect(w.urls).toEqual([])
+    expect(await queued()).toEqual([{ part: 'home', tries: 0 }])
+    expect(await claimed()).toContain('2026:22:race-start')
+  })
+  it('no lo repite', async () => {
+    const w = world()
+    await run(PREVIEW, w)
+    await run('2026-11-26T13:01:00Z', w)
+    expect(w.channel).toHaveLength(1)
+    expect(w.channel[0]).toContain('Se viene el GP de Qatar')
+  })
+  it('dos ejecuciones a la vez: un solo mensaje', async () => {
+    const w = world()
+    await Promise.all([run(PREVIEW, w), run(PREVIEW, w)])
+    expect(w.channel).toHaveLength(1)
+  })
+  it.each([undefined, 'no-es-fecha'])('con NOTIFY_FROM %s no reclama ni manda, y descarga igual', async (NOTIFY_FROM) => {
+    const w = world()
+    await run(START, w, { NOTIFY_FROM })
+    expect(w.channel).toEqual([])
+    expect((await claimed()).filter((k) => !k.startsWith('alert:'))).toEqual([])
+    expect(w.urls).toHaveLength(1)
+  })
+  it('sin CHANNEL_ID no reclama ni manda', async () => {
+    const w = world()
+    await run(PREVIEW, w, { CHANNEL_ID: undefined })
+    expect([w.channel, await claimed()]).toEqual([[], []])
+  })
+  it('lo anterior a NOTIFY_FROM no sale', async () => {
+    const w = world()
+    await run(PREVIEW, w, { NOTIFY_FROM: '2026-12-01T00:00:00Z' })
+    expect(w.channel).toEqual([])
+  })
+  it('un rechazo de Telegram libera la clave, alerta una vez y las descargas siguen', async () => {
+    const w = world({ channel: 403 })
+    await run(START, w)
+    await run('2026-11-29T16:30:00Z', w)
+    expect(w.channel).toHaveLength(2) // reintentó
+    expect(await claimed()).not.toContain('2026:22:race-start')
+    expect(errors(w.admin)).toHaveLength(1)
+    expect(errors(w.admin)[0]).toContain('403 bot is not a member')
+    expect(w.urls).toHaveLength(2)
+  })
+  it.each([500, 'timeout'] as const)('con un %s deja la clave reclamada y avisa que revises', async (channel) => {
+    const w = world({ channel })
+    await run(START, w)
+    await run('2026-11-29T16:01:00Z', w)
+    expect(w.channel).toHaveLength(1)
+    expect(await claimed()).toContain('2026:22:race-start')
+    expect(w.admin).toContain('❓ Puede que no haya salido el aviso 2026:22:race-start. Revisá el canal.')
+  })
+  it('si armar el mensaje falla, no reclama, alerta y sigue con las descargas', async () => {
+    await env.DB.prepare('delete from races where round = 22').run()
+    const w = world()
+    await run(START, w)
+    expect(w.channel).toEqual([])
+    expect(await claimed()).not.toContain('2026:22:race-start')
+    expect(errors(w.admin)[0]).toContain('No existe la ronda 22')
+    expect(w.urls).toHaveLength(1)
+  })
+})
+
+describe('descargas y web', () => {
+  it('una respuesta inválida alerta como mucho una vez por hora y no frena la otra fuente', async () => {
+    await env.DB.prepare("update sessions set openf1_key = 11424 where round = 22 and kind = 'quali'").run()
+    const w = world({ jolpica: { MRData: {} }, openf1: grid22 })
+    const summary = await run('2026-11-29T13:00:00Z', w, { CHANNEL_ID: undefined })
+    await run('2026-11-29T13:30:00Z', w, { CHANNEL_ID: undefined })
+    expect(summary).toBe('reloj quali 2026:22 error, grid 2026:22 saved')
+    expect(errors(w.admin)).toHaveLength(1)
+    expect(w.urls.filter((u) => u.includes('jolpi'))).toHaveLength(2)
+    expect(await env.DB.prepare('select count(*) n from grids where round = 22').first('n')).toBe(22)
+  })
+  it('el resumen dice qué pasó', async () => {
+    expect(await run('2026-11-28T19:00:00Z')).toBe('reloj quali 2026:22 not-yet')
+  })
+  it('el atraso se avisa una sola vez', async () => {
+    const w = world()
+    await run('2026-11-29T00:59:00Z', w)
+    expect(w.admin).toEqual([])
+    await run('2026-11-29T01:00:00Z', w)
+    await run('2026-11-29T01:30:00Z', w)
+    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó la clasificación de la ronda 22. Sigo probando cada 30 min.'])
+  })
+  it('si la alerta no sale, se reintenta en la próxima ejecución', async () => {
+    const w = world()
+    const down = (async (u: string, i?: RequestInit) =>
+      String(u).includes('telegram') ? Response.json({ ok: false }, { status: 500 }) : w.fetcher(u, i)) as typeof fetch
+    await run('2026-11-29T01:00:00Z', { ...w, fetcher: down })
+    expect(await claimed()).toEqual([])
+    await run('2026-11-29T01:01:00Z', w)
+    expect(w.admin).toHaveLength(1)
+  })
+  it('sin avisos ni descargas arma una parte y la saca de la lista', async () => {
+    await queueParts(db, ['home', 'stats'])
+    expect(await run('2026-12-20T12:00:00Z')).toBe('reloj parte home')
+    expect(await queued()).toEqual([{ part: 'stats', tries: 0 }])
+    expect(await env.DB.prepare("select count(*) n from kv where key = 'home'").first('n')).toBe(1)
+  })
+  it('con una descarga en el turno, la parte espera', async () => {
+    await queueParts(db, ['home'])
+    await run('2026-11-28T19:00:00Z')
+    expect(await queued()).toEqual([{ part: 'home', tries: 0 }])
+  })
+  it('una parte que lanza queda anotada y pasa atrás', async () => {
+    // Un resultado de una ronda que no está en el calendario: el inicio no se puede armar.
+    await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position) values (2026, 99, 'race', 'x', 'y', 1, 1)").run()
+    await queueParts(db, ['home', 'race:2026:1'])
+    const w = world()
+    await run('2026-12-20T12:00:00Z', w)
+    expect(await queued()).toEqual([{ part: 'home', tries: 1 }, { part: 'race:2026:1', tries: 0 }])
+    expect(errors(w.admin)).toHaveLength(1)
+    await run('2026-12-20T12:01:00Z', w)
+    expect(await queued()).toEqual([{ part: 'home', tries: 1 }])
+  })
+  it('sin nada que hacer no devuelve resumen', async () => {
+    expect(await run('2026-12-20T12:00:00Z')).toBeNull()
+  })
+  it('con la base rota no lanza', async () => {
+    const broken = () => { throw new Error('D1 caída') }
+    const DB = { prepare: broken, batch: broken } as unknown as D1Database
+    await expect(tick({ ...base, DB }, new Date(START), world().fetcher)).resolves.toBe('reloj error')
+  })
+})

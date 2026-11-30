@@ -1,5 +1,5 @@
 // Lectura de D1.
-import { and, asc, desc, eq, gt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm'
 import type { Command } from '../notices/commands'
 import type { SeasonData } from '../notices/data'
 import type { Db } from './save'
@@ -16,6 +16,20 @@ export async function loadSeason(db: Db, season: number): Promise<SeasonData> {
     db.select().from(results).where(eq(results.season, season)),
     db.select().from(standings).where(eq(standings.season, season)),
     db.select().from(grids).where(eq(grids.season, season)),
+  ])
+  return { season, races: r, sessions: s, drivers: d, constructors: c, results: re, standings: st, grids: g }
+}
+
+/** Solo lo que usa un aviso: el calendario, y de la ronda los resultados, la grilla y las tablas (con las anteriores). */
+export async function loadForNotice(db: Db, season: number, round: number): Promise<SeasonData> {
+  const [r, s, d, c, re, st, g] = await db.batch([
+    db.select().from(races).where(eq(races.season, season)),
+    db.select().from(sessions).where(eq(sessions.season, season)),
+    db.select().from(drivers).where(eq(drivers.season, season)),
+    db.select().from(constructors).where(eq(constructors.season, season)),
+    db.select().from(results).where(and(eq(results.season, season), eq(results.round, round))),
+    db.select().from(standings).where(and(eq(standings.season, season), inArray(standings.round, [round - 1, round]))),
+    db.select().from(grids).where(and(eq(grids.season, season), eq(grids.round, round))),
   ])
   return { season, races: r, sessions: s, drivers: d, constructors: c, results: re, standings: st, grids: g }
 }

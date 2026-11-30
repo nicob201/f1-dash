@@ -3,6 +3,7 @@ import { decidedAt } from '../champion'
 import { arDay, arTime, escapeHtml, finishingLabel, gpName, sessionLabel, teamName } from '../format/es'
 import type { ResultRow, StandingRow } from '../types'
 import { driverCode, raceOf, resultsOf, standingsOf, type SeasonData } from './data'
+import type { NoticeType } from './decide'
 
 // Con "lenguaje", Telegram pone una barra con ese título: ahí va su botón de copiar y no tapa datos.
 // El título es una sola palabra sin acentos.
@@ -124,3 +125,16 @@ export function raceResultMessage(d: SeasonData, round: number, webUrl: string |
     `${raceTop(d, round)}\n\n${standingsBlocks(d, round, true)}${link}`
   )
 }
+
+const NOTICES: Record<NoticeType, (d: SeasonData, round: number, webUrl: string | null) => string> = {
+  preview: previewMessage,
+  quali: (d, round) => qualiMessage(d, round, 'quali'),
+  'sprint-quali': (d, round) => qualiMessage(d, round, 'sprint_quali'),
+  'sprint-start': (d, round) => startMessage(d, round, 'sprint'),
+  'sprint-result': sprintResultMessage,
+  'race-start': (d, round) => startMessage(d, round, 'race'),
+  'race-result': raceResultMessage,
+}
+
+export const noticeText = (type: NoticeType, d: SeasonData, round: number, webUrl: string | null): string =>
+  NOTICES[type](d, round, webUrl)

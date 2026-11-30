@@ -30,7 +30,7 @@ async function sameSecret(received: string, expected: string): Promise<boolean> 
 }
 
 /** La causa en una línea. Drizzle envuelve las fallas de D1: su mensaje es el SQL y el motivo queda en `cause`. */
-function cause(e: unknown): string {
+export function cause(e: unknown): string {
   const root = e instanceof Error && e.cause instanceof Error ? e.cause : e
   return (root instanceof Error ? root.message : String(root)).replace(/\s+/g, ' ')
 }
