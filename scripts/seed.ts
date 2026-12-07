@@ -2,7 +2,9 @@
 //      npm run seed -- --remote  en la D1 de Cloudflare
 // Se puede volver a correr. Son unos 80 pedidos a Jolpica; si responde 429, espera y sigue.
 import { setTimeout as sleep } from 'node:timers/promises'
-import { saveCalendar, savePitStops, saveResults, saveStandings } from '../src/db/save'
+import { and, eq } from 'drizzle-orm'
+import { keepStoredTimes, saveCalendar, savePitStops, saveResults, saveStandings } from '../src/db/save'
+import { results } from '../src/db/schema'
 import { fetchAllPages, fetchJson, retrying429 } from '../src/sources/http'
 import { mergeResults, parseCalendar, parsePitStops, parseQualifying, parseResults, parseStandings } from '../src/sources/jolpica'
 import { matchSessionKeys, parseSessionResult, parseSessions, sprintQualiRows } from '../src/sources/openf1'
@@ -51,7 +53,9 @@ try {
   const quali = await season('/qualifying', parseQualifying)
   const sprint = await season('/sprint', (b) => parseResults(b, 'sprint'))
   const race = await season('/results', (b) => parseResults(b, 'race'))
-  await saveResults(db, quali)
+  // Los tiempos que el reloj completó con OpenF1 no se pierden si Jolpica sigue sin traerlos.
+  const storedQuali = await db.select().from(results).where(and(eq(results.season, SEASON), eq(results.kind, 'quali')))
+  await saveResults(db, { ...quali, results: keepStoredTimes(quali.results, storedQuali) })
   await saveResults(db, sprint)
 
   const roundsOf = (p: ParsedResults) => [...new Set(p.results.map((r) => r.round))]
