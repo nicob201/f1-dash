@@ -177,7 +177,9 @@ describe('la sprint', () => {
   it('pasadas 6 h, cada 30; a las 72 h, nunca más', () => {
     expect(asked('sprint-quali', '2026-10-09T19:20:00Z')).toBe(false)
     expect(asked('sprint-quali', '2026-10-09T19:45:00Z')).toBe(true)
-    expect(asked('sprint-quali', '2026-10-12T12:30:00Z')).toBe(false)
+    // Le toca a los :15 y :45; las 72 h se cumplen a las 12:30.
+    expect(asked('sprint-quali', '2026-10-12T12:15:00Z')).toBe(true)
+    expect(asked('sprint-quali', '2026-10-12T12:45:00Z')).toBe(false)
   })
   it('ni si ya está ni sin la clave', () => {
     expect(asked('sprint-quali', '2026-10-09T13:15:00Z', ['sprint-quali'])).toBe(false)
