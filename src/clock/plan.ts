@@ -93,15 +93,15 @@ export function planDownloads(input: {
     const from = start + results.end
     const dataset = results.chain.find(missing)
     if (!dataset || now < from || now >= start + GIVE_UP) continue
-    // Las tablas no cierran sin los puntos de la sprint: pedirlas antes le sacaría el turno a su resultado.
-    const waitsSprint = dataset.startsWith('standings') && missing('sprint') && sibling('sprint') !== undefined
-    if (!waitsSprint && onTurn(now, from, now < from + LATE ? 2 : 30)) jolpica.push({ source: 'jolpica', dataset, season, round })
+    if (onTurn(now, from, now < from + LATE ? 2 : 30)) jolpica.push({ source: 'jolpica', dataset, season, round })
     // Sin paradas la web sigue entera: no vale una alerta.
     if (now >= from + LATE && dataset !== 'pit-stops') late.push({ dataset, season, round })
   }
 
+  // Las tablas no cierran sin los puntos de la sprint: si las dos tocan, va la sprint. Sin esperarla, una cancelada no frena la carrera.
   // Las paradas son lo menos urgente y no alertan: ceden el turno a cualquier otro dato de sesión.
-  jolpica.sort((a, b) => Number(a.dataset === 'pit-stops') - Number(b.dataset === 'pit-stops'))
+  const rank = (j: Job) => (j.dataset === 'sprint' ? 0 : j.dataset === 'pit-stops' ? 2 : 1)
+  jolpica.sort((a, b) => rank(a) - rank(b))
 
   const year = input.now.getUTCFullYear()
   const stale = [year, year + 1].find((y) => now - (calendarSyncedAt.get(y)?.getTime() ?? 0) >= 24 * HOUR)

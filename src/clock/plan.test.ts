@@ -211,11 +211,15 @@ describe('la sprint', () => {
     expect(asked('sprint', '2026-10-10T10:02:00Z')).toBe(true)
     expect(asked('sprint', '2026-10-10T10:00:00Z', ['sprint'])).toBe(false)
   })
-  it('las tablas esperan a la sprint', () => {
-    expect(asked('standings-drivers', '2026-10-11T14:02:00Z', ['quali', 'race'])).toBe(false)
+  it('sin la sprint, las tablas se piden igual: una sprint cancelada no frena la carrera', () => {
+    // 14:02 le toca a la carrera y no a la sprint, que ya va cada 30 minutos.
+    expect(asked('standings-drivers', '2026-10-11T14:02:00Z', ['quali', 'race'])).toBe(true)
     expect(asked('standings-drivers', '2026-10-11T14:02:00Z', ['quali', 'race', 'sprint'])).toBe(true)
-    // Y no le sacan el turno: es lo que les falta para cerrar.
-    expect(run('2026-10-11T18:00:00Z', ['quali', 'race']).jobs.map((j) => j.dataset)).toContain('sprint')
+  })
+  it('la sprint le gana el turno a las tablas: es lo que les falta para cerrar', () => {
+    for (const iso of ['2026-10-11T14:30:00Z', '2026-10-11T18:00:00Z']) {
+      expect(run(iso, ['quali', 'race']).jobs.map((j) => j.dataset)).toEqual(['sprint'])
+    }
     expect(run('2026-10-11T20:00:00Z', ['quali', 'race']).late.map((l) => l.dataset)).toContain('standings-drivers')
   })
   it('la clasificación sprint y el resultado se atrasan a las 6 h; la grilla no avisa', () => {

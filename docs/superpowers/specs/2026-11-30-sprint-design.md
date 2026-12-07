@@ -39,7 +39,7 @@ Descartado: cargar los pilotos a mano, porque depende de la Mac.
 
 - Se guardan con 18 filas o más. La clasificación sprint, además, con el SQ3 del primero *(propuesta)*.
 - **Turno de OpenF1** *(propuesta)*: se hace un pedido por ejecución y gana la sesión más nueva. La grilla de la sprint y la clasificación sprint caerían siempre en los mismos minutos, y una taparía a la otra. La grilla de la sprint corre **un minuto corrida** (minutos 1, 6, 11… desde su inicio de ventana).
-- **Las tablas esperan a la sprint** *(propuesta)*: en una ronda con sprint no se piden las tablas mientras falte su resultado. Sin esto, un resultado de sprint muy atrasado pierde el turno de Jolpica contra unas tablas que no pueden cerrar sin él.
+- **La sprint va antes que las tablas** *(autor, 2026-12-07; reemplaza a «las tablas esperan a la sprint»)*: si las dos tocan en la misma ejecución, el turno de Jolpica es para la sprint. Así un resultado de sprint muy atrasado no lo pierde contra unas tablas que no pueden cerrar sin él. Las tablas se piden igual: antes de la sprint no cierran y no se guardan, y si la sprint se cancela no frenan el resultado de la carrera.
 - **Descalificados:** la clasificación sprint los marca `DSQ`, como se aprobó el 2026-11-26. Hoy `sprintQualiRows` ignora ese dato.
 
 ### Quién es cada auto (clasificación sprint)
