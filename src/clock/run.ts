@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/d1'
 import type { Db } from '../db/save'
 import { runDownload } from './download'
 import { alertError, alertOnce, sendDueNotice } from './notify'
+import { arDay, arTime } from '../format/es'
 import { buildPart } from './parts'
 import { planDownloads, type Job, type Late } from './plan'
 import { donePart, loadClockState, takePart } from './state'
@@ -29,9 +30,14 @@ const NAMES: Record<Late['dataset'], string> = {
 /** Con tantos intentos encima, algo la corta o la hace fallar. */
 const STUCK = 3
 
-function lateText({ dataset, round }: Late): string {
+function lateText({ dataset, round, until, gaveUp }: Late): string {
   const what = `${NAMES[dataset]} de la ronda ${round}`
-  const retry = 'Sigo probando cada 30 min.'
+  if (gaveUp) {
+    return dataset === 'quali-times'
+      ? `⌛ Pasaron 72 h y dejé de buscar ${what}. La clasificación queda solo con los puestos; los tiempos solo se pueden traer a mano.`
+      : `⌛ Pasaron 72 h y dejé de buscar ${what}. Ese dato queda sin cargar: solo se puede traer a mano.`
+  }
+  const retry = `Sigo probando cada 30 min hasta el ${arDay(until)} a las ${arTime(until)}.`
   if (dataset === 'quali-times') return `⏳ Pasaron 6 h y OpenF1 no dio ${what}. El aviso sale solo con los puestos. ${retry}`
   // Puede no haber llegado, o tener un auto sin identificar.
   if (dataset === 'sprint-quali') return `⏳ Pasaron 6 h y todavía no tengo ${what}. Si no llega antes de la sprint, ese aviso no sale. ${retry}`
@@ -95,10 +101,10 @@ export async function tick(env: ClockEnv, now: Date, fetcher: typeof fetch = fet
     }
 
     const missing = late
-      .map((l) => ({ ...l, key: `alert:late:${l.season}:${l.round}:${l.dataset}` }))
+      .map((l) => ({ ...l, key: `alert:${l.gaveUp ? 'giveup' : 'late'}:${l.season}:${l.round}:${l.dataset}` }))
       .find((l) => !state.sent.has(l.key))
     if (missing) {
-      done.push(`atraso ${missing.dataset} ${missing.season}:${missing.round}`)
+      done.push(`${missing.gaveUp ? 'abandono' : 'atraso'} ${missing.dataset} ${missing.season}:${missing.round}`)
       await alertOnce(env, missing.key, lateText(missing), now, fetcher)
     }
   } catch (e) {

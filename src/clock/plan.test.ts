@@ -104,7 +104,9 @@ describe('atrasados', () => {
 
   it('la clasificación, pasadas 6 h de su fin nominal', () => {
     expect(late('2026-12-05T20:59:00Z')).toEqual([])
-    expect(plan('2026-12-05T21:00:00Z').late).toEqual([{ dataset: 'quali', season: 2026, round: 23 }])
+    expect(plan('2026-12-05T21:00:00Z').late).toEqual([
+      { dataset: 'quali', season: 2026, round: 23, until: new Date('2026-12-08T14:00:00Z'), gaveUp: false },
+    ])
     expect(late('2026-12-05T21:00:00Z', [QUALI])).toEqual([])
   })
   it('de la carrera, solo el primero de la fila que falta', () => {
@@ -116,8 +118,11 @@ describe('atrasados', () => {
     const have = [QUALI, '2026:23:race', '2026:23:standings-drivers', '2026:23:standings-constructors']
     expect(late('2026-12-06T21:00:00Z', have)).toEqual([])
   })
-  it('a las 72 h deja de avisar', () => {
-    expect(late('2026-12-09T13:00:00Z', [])).toEqual([])
+  it('a las 72 h del inicio, el atraso pasa a abandono', () => {
+    const at = (iso: string) => plan(iso, [QUALI]).late.map((l) => `${l.dataset}:${l.gaveUp}`)
+    expect(at('2026-12-09T12:59:00Z')).toEqual(['race:false'])
+    expect(at('2026-12-09T13:00:00Z')).toEqual(['race:true'])
+    expect(plan('2026-12-09T13:00:00Z', [QUALI]).late[0]!.until).toEqual(new Date('2026-12-09T13:00:00Z'))
   })
 })
 
@@ -149,7 +154,14 @@ describe('los tiempos que Jolpica no trajo', () => {
   })
   it('pasadas 6 h son un atraso', () => {
     expect(run('2026-12-05T20:59:00Z').late).toEqual([])
-    expect(run('2026-12-05T21:00:00Z').late).toEqual([{ dataset: 'quali-times', season: 2026, round: 23 }])
+    expect(run('2026-12-05T21:00:00Z').late).toEqual([
+      { dataset: 'quali-times', season: 2026, round: 23, until: new Date('2026-12-08T14:00:00Z'), gaveUp: false },
+    ])
+  })
+  it('a las 72 h, abandono', () => {
+    const times = (iso: string) => run(iso).late.filter((l) => l.dataset === 'quali-times').map((l) => l.gaveUp)
+    expect(times('2026-12-08T13:59:00Z')).toEqual([false])
+    expect(times('2026-12-08T14:00:00Z')).toEqual([true])
   })
 })
 
@@ -230,5 +242,10 @@ describe('la sprint', () => {
     expect(late('2026-10-09T19:15:00Z')).toEqual(['sprint-quali'])
     expect(late('2026-10-10T15:59:00Z', ['sprint-quali'])).toEqual([])
     expect(late('2026-10-10T16:00:00Z', ['sprint-quali'])).toEqual(['sprint'])
+  })
+  it('la clasificación sprint se abandona a las 72 h de su inicio', () => {
+    const quali = (iso: string) => run(iso, ['sprint']).late.filter((l) => l.dataset === 'sprint-quali').map((l) => l.gaveUp)
+    expect(quali('2026-10-12T12:29:00Z')).toEqual([false])
+    expect(quali('2026-10-12T12:30:00Z')).toEqual([true])
   })
 })

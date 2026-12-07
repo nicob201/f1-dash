@@ -213,7 +213,7 @@ describe('descargas y web', () => {
     expect(w.admin).toEqual([])
     await run('2026-11-29T01:00:00Z', w)
     await run('2026-11-29T01:30:00Z', w)
-    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó la clasificación de la ronda 22. Sigo probando cada 30 min.'])
+    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó la clasificación de la ronda 22. Sigo probando cada 30 min hasta el Mar 1 a las 15:00.'])
   })
   it('si la alerta no sale, se reintenta en la próxima ejecución', async () => {
     const w = world()
@@ -287,20 +287,20 @@ describe('descargas y web', () => {
     const w = world()
     await run('2026-11-29T01:01:00Z', w, { CHANNEL_ID: undefined })
     expect(w.admin).toEqual([
-      '⏳ Pasaron 6 h y OpenF1 no dio los tiempos de la clasificación de la ronda 22. El aviso sale solo con los puestos. Sigo probando cada 30 min.',
+      '⏳ Pasaron 6 h y OpenF1 no dio los tiempos de la clasificación de la ronda 22. El aviso sale solo con los puestos. Sigo probando cada 30 min hasta el Mar 1 a las 15:00.',
     ])
   })
   it('de la clasificación sprint, el atraso aclara que el aviso puede no salir', async () => {
     const w = world()
     await run('2026-10-09T19:15:00Z', w, { CHANNEL_ID: undefined })
     expect(w.admin).toEqual([
-      '⏳ Pasaron 6 h y todavía no tengo la clasificación sprint de la ronda 17. Si no llega antes de la sprint, ese aviso no sale. Sigo probando cada 30 min.',
+      '⏳ Pasaron 6 h y todavía no tengo la clasificación sprint de la ronda 17. Si no llega antes de la sprint, ese aviso no sale. Sigo probando cada 30 min hasta el Lun 12 a las 09:30.',
     ])
   })
   it('el atraso del resultado de la sprint', async () => {
     const w = world()
     await run('2026-10-10T16:00:00Z', w, { CHANNEL_ID: undefined })
-    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó el resultado de la sprint de la ronda 17. Sigo probando cada 30 min.'])
+    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó el resultado de la sprint de la ronda 17. Sigo probando cada 30 min hasta el Mar 13 a las 06:00.'])
   })
   it('de una tabla, el atraso aclara que puede no cerrar', async () => {
     await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position, points) values (2026, 22, 'race', 'x', 'y', 1, 1, 25)").run()
@@ -308,8 +308,30 @@ describe('descargas y web', () => {
     await claimKeys('alert:late:2026:22:quali')
     await run('2026-11-30T00:01:00Z', w)
     expect(w.admin).toEqual([
-      '⏳ Pasaron 6 h y la tabla de pilotos de la ronda 22 no llegó o no cierra con el resultado. Sigo probando cada 30 min. Si hubo una sanción de puntos, hay que resolverlo a mano.',
+      '⏳ Pasaron 6 h y la tabla de pilotos de la ronda 22 no llegó o no cierra con el resultado. Sigo probando cada 30 min hasta el Mié 2 a las 13:00. Si hubo una sanción de puntos, hay que resolverlo a mano.',
     ])
+  })
+  describe('al abandonar un dato que falta', () => {
+    // La clasificación de Qatar empezó el 28/11 a las 18:00Z: se abandona el 1/12 a la misma hora.
+    const gaveUp = (admin: string[]) => admin.filter((t) => t.startsWith('⌛'))
+
+    it('lo avisa una sola vez y dice qué queda sin cargar', async () => {
+      const w = world()
+      const summaries = []
+      for (const minute of ['00', '01', '02']) summaries.push(await run(`2026-12-01T18:${minute}:00Z`, w, { CHANNEL_ID: undefined }))
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar la clasificación de la ronda 22. Ese dato queda sin cargar: solo se puede traer a mano.',
+      ])
+      expect(summaries).toContain('reloj abandono quali 2026:22')
+    })
+    it('de los tiempos, aclara que la clasificación queda con los puestos', async () => {
+      await saveResults(db, parseQualifying(quali22))
+      const w = world()
+      for (const minute of ['00', '01', '02']) await run(`2026-12-01T18:${minute}:00Z`, w, { CHANNEL_ID: undefined })
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar los tiempos de la clasificación de la ronda 22. La clasificación queda solo con los puestos; los tiempos solo se pueden traer a mano.',
+      ])
+    })
   })
   it('sin nada que hacer no devuelve resumen', async () => {
     expect(await run('2026-12-20T12:00:00Z')).toBeNull()
