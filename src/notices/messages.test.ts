@@ -87,6 +87,15 @@ describe('clasificación', () => {
     expect(pre(m)[0]).toMatch(/^ 2 /)
     expect(pre(m)[21]).toMatch(/^ — VER {2}Red Bull +—$/)
   })
+  it('sprint: un descalificado llega sin puesto, como en OpenF1, y sale DSQ al final', () => {
+    const data = withSprint17()
+    const fifth = data.results.find((r) => r.kind === 'sprint_quali' && r.position === 5)!
+    data.results = data.results.map((r) => (r === fifth ? { ...r, position: null, positionText: 'D' } : r))
+    const lines = pre(qualiMessage(data, 17, 'sprint_quali'))
+    expect(lines).toHaveLength(22)
+    expect(lines[4]).toMatch(/^  6 HAM /)
+    expect(lines[21]).toMatch(new RegExp(`^DSQ ${data.drivers.find((x) => x.driverId === fifth.driverId)!.code} `))
+  })
 })
 
 describe('largada', () => {
@@ -101,6 +110,13 @@ describe('largada', () => {
       '🚦 <b>Hora de largada en Las Vegas</b>\n\nGrilla de salida\n<pre><code class="language-Grilla"> 1 ANT  Mercedes\n 2 VER  Red Bull\n 3 RUS  Mercedes</code></pre>\n' +
         'Orden según la clasificación; puede cambiar por penalizaciones.',
     )
+  })
+  it('sin el auto en la clasificación, el piloto con ese número; si lo tienen dos, no se adivina', () => {
+    const ver = d.drivers.find((x) => x.carNumber === 3)!
+    const alone = { ...d, results: [], grids: [grid(3, 1)] }
+    expect(pre(startMessage(alone, 21, 'race'))).toEqual([' 1 VER  Red Bull'])
+    const shared = { ...alone, drivers: [...d.drivers, { ...ver, driverId: 'otro', code: 'OTR' }] }
+    expect(pre(startMessage(shared, 21, 'race'))).toEqual([' 1 #3'])
   })
   it('sin datos sale solo el título, y nunca dice "largó"', () => {
     expect(startMessage(d, 22, 'race')).toBe('🚦 <b>Hora de largada en Qatar</b>')

@@ -3,8 +3,9 @@ import of1Grid from './__fixtures__/of1-grid-11379.json'
 import of1Result from './__fixtures__/of1-result-11379.json'
 import of1Sessions from './__fixtures__/of1-sessions-2026.json'
 import sprint17 from './__fixtures__/sprint-2026-17.json'
+import { finishingLabel } from '../format/es'
 import { parseCalendar, parseResults } from './jolpica'
-import { formatLap, matchSessionKeys, parseGrid, parseSessionResult, parseSessions, sprintQualiRows } from './openf1'
+import { formatLap, knownDrivers, matchSessionKeys, parseGrid, parseSessionResult, parseSessions, sprintQualiRows } from './openf1'
 
 describe('cruce de sesiones', () => {
   const matched = matchSessionKeys(parseCalendar(calendar).sessions, parseSessions(of1Sessions))
@@ -58,4 +59,25 @@ describe('datos de OpenF1', () => {
   it('número desconocido lanza', () => {
     expect(() => sprintQualiRows(parseSessionResult(of1Result), 2026, 17, [])).toThrow()
   })
+})
+
+describe('quién es cada auto', () => {
+  const e = (carNumber: number, driverId: string, constructorId = 'x') => ({ carNumber, driverId, constructorId })
+  const sorted = (list: ReturnType<typeof e>[]) => [...list].sort((a, b) => a.carNumber - b.carNumber)
+
+  it('la lista del fin de semana pisa a la de la temporada', () => {
+    expect(sorted(knownDrivers([e(1, 'a'), e(2, 'b')], [e(2, 'c')]))).toEqual([e(1, 'a'), e(2, 'c')])
+  })
+  it('un número de dos pilotos queda sin identificar, salvo que el fin de semana lo aclare', () => {
+    expect(knownDrivers([e(1, 'a'), e(1, 'b')], [])).toEqual([])
+    expect(knownDrivers([e(1, 'a'), e(1, 'b'), e(1, 'a')], [])).toEqual([])
+    expect(knownDrivers([e(1, 'a'), e(1, 'b')], [e(1, 'b')])).toEqual([e(1, 'b')])
+  })
+})
+
+it('un descalificado sale como DSQ', () => {
+  const res = parseSessionResult(of1Result).map((r, i) => (i === 21 ? { ...r, dsq: true, position: null } : r))
+  const rows = sprintQualiRows(res, 2026, 17, parseResults(sprint17, 'sprint').drivers)
+  expect(finishingLabel(rows[21]!)).toBe('DSQ')
+  expect(finishingLabel(rows[0]!)).toBe('1')
 })

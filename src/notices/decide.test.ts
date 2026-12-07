@@ -49,12 +49,28 @@ it('primer arranque con la temporada cargada: nada anterior a notifyFrom', () =>
 it('un resultado de una sesión que no empezó no sale', () => {
   expect(keys('2026-11-27T00:00:00Z', { ready: new Set(['2026:22:race']) })).toEqual([])
 })
-it('fin de semana con sprint: en el orden de las sesiones', () => {
-  const ready = new Set(['2026:17:quali', '2026:17:sprint', '2026:17:sprint_quali'])
-  expect(keys('2026-10-10T15:00:00Z', { ready, notifyFrom: new Date('2026-10-09T00:00:00Z') })).toEqual([
-    '2026:17:sprint-quali', '2026:17:sprint-result', '2026:17:quali',
-  ])
-  expect(keys('2026-10-10T09:00:00Z', { notifyFrom: new Date('2026-10-09T00:00:00Z') })).toEqual(['2026:17:sprint-start'])
+describe('avisos de la sprint', () => {
+  // Ronda 17: clasif. sprint 10-09 12:30Z, sprint 10-10 09:00Z, carrera 10-11 12:00Z.
+  const notifyFrom = new Date('2026-10-09T00:00:00Z')
+  const of = (now: string, ready: string[], list = sessions) =>
+    keys(now, { ready: new Set(ready), notifyFrom, sessions: list })
+  const SQ = '2026:17:sprint_quali'
+
+  it('la clasificación sprint sale solo antes de que empiece la sprint', () => {
+    expect(of('2026-10-10T08:59:00Z', [SQ])).toEqual(['2026:17:sprint-quali'])
+    expect(of('2026-10-10T09:00:00Z', [SQ])).toEqual(['2026:17:sprint-start'])
+  })
+  it('el resultado de la sprint sale solo antes de la carrera', () => {
+    expect(of('2026-10-11T11:59:00Z', ['2026:17:sprint'])).toEqual(['2026:17:sprint-result'])
+    expect(of('2026-10-11T12:00:00Z', ['2026:17:sprint'])).toEqual(['2026:17:race-start'])
+  })
+  it('en el orden de las sesiones, y lo descartado no frena al resto', () => {
+    expect(of('2026-10-10T15:00:00Z', ['2026:17:quali', '2026:17:sprint', SQ])).toEqual(['2026:17:sprint-result', '2026:17:quali'])
+    expect(of('2026-10-10T09:00:00Z', [])).toEqual(['2026:17:sprint-start'])
+  })
+  it('sin la sesión que corta, no hay descarte', () => {
+    expect(of('2026-10-10T10:00:00Z', [SQ], sessions.filter((s) => s.kind !== 'sprint'))).toEqual(['2026:17:sprint-quali'])
+  })
 })
 it('cada aviso dice su tipo y su ronda', () => {
   const [n] = decideNotices({ sessions, ready: new Set(), sent: new Set(), now: new Date('2026-11-29T16:00:00Z'), notifyFrom: new Date(0) })

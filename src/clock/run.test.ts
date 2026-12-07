@@ -290,6 +290,18 @@ describe('descargas y web', () => {
       '⏳ Pasaron 6 h y OpenF1 no dio los tiempos de la clasificación de la ronda 22. El aviso sale solo con los puestos. Sigo probando cada 30 min.',
     ])
   })
+  it('de la clasificación sprint, el atraso aclara que el aviso puede no salir', async () => {
+    const w = world()
+    await run('2026-10-09T19:15:00Z', w, { CHANNEL_ID: undefined })
+    expect(w.admin).toEqual([
+      '⏳ Pasaron 6 h y todavía no tengo la clasificación sprint de la ronda 17. Si no llega antes de la sprint, ese aviso no sale. Sigo probando cada 30 min.',
+    ])
+  })
+  it('el atraso del resultado de la sprint', async () => {
+    const w = world()
+    await run('2026-10-10T16:00:00Z', w, { CHANNEL_ID: undefined })
+    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó el resultado de la sprint de la ronda 17. Sigo probando cada 30 min.'])
+  })
   it('de una tabla, el atraso aclara que puede no cerrar', async () => {
     await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position, points) values (2026, 22, 'race', 'x', 'y', 1, 1, 25)").run()
     const w = world()

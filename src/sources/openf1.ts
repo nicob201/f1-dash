@@ -74,15 +74,32 @@ export function formatLap(seconds: number | null): string | null {
   return `${Math.floor(ms / 60_000)}:${((ms % 60_000) / 1000).toFixed(3).padStart(6, '0')}`
 }
 
+export type Entrant = Pick<DriverRow, 'carNumber' | 'driverId' | 'constructorId'>
+
+/**
+ * Uno por número de auto. Los del fin de semana son exactos y pisan a los de la temporada.
+ * Un número que en la temporada tienen dos pilotos queda sin dueño: mejor esperar que adivinar.
+ */
+export function knownDrivers(season: Entrant[], weekend: Entrant[]): Entrant[] {
+  const byNumber = new Map<number, Entrant | null>()
+  for (const d of season) {
+    const seen = byNumber.get(d.carNumber)
+    byNumber.set(d.carNumber, seen === undefined || seen?.driverId === d.driverId ? d : null)
+  }
+  for (const d of weekend) byNumber.set(d.carNumber, d)
+  return [...byNumber.values()].filter((d) => d !== null)
+}
+
 /** La clasificación sprint solo existe en OpenF1: se arma con la forma de nuestros resultados. */
-export function sprintQualiRows(res: Of1Result[], season: number, round: number, drivers: DriverRow[]): ResultRow[] {
+export function sprintQualiRows(res: Of1Result[], season: number, round: number, drivers: Entrant[]): ResultRow[] {
   const byNumber = new Map(drivers.map((d) => [d.carNumber, d]))
   return res.map((r) => {
     const driver = byNumber.get(r.carNumber)
     if (!driver) throw new Error(`OpenF1 trae el auto ${r.carNumber} y no hay piloto con ese número (ronda ${round})`)
     return {
       season, round, kind: 'sprint_quali', driverId: driver.driverId, constructorId: driver.constructorId,
-      carNumber: r.carNumber, position: r.position, positionText: null, grid: null, points: null, status: null, time: null,
+      // 'D' es el descalificado de Jolpica: se muestra como DSQ.
+      carNumber: r.carNumber, position: r.position, positionText: r.dsq ? 'D' : null, grid: null, points: null, status: null, time: null,
       q1: formatLap(r.times[0] ?? null), q2: formatLap(r.times[1] ?? null), q3: formatLap(r.times[2] ?? null),
       fastestLapRank: null, fastestLapTime: null,
     }

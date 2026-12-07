@@ -64,8 +64,9 @@ export function startMessage(d: SeasonData, round: number, kind: 'race' | 'sprin
   if (grid.length === 0) return title
 
   const lines = grid.map((g) => {
-    // Primero cómo corrió este fin de semana; si no, el piloto con ese número.
-    const who = quali.find((r) => r.carNumber === g.carNumber) ?? d.drivers.find((x) => x.carNumber === g.carNumber)
+    // Primero cómo corrió este fin de semana; si no, el piloto con ese número, si es uno solo.
+    const byNumber = d.drivers.filter((x) => x.carNumber === g.carNumber)
+    const who = quali.find((r) => r.carNumber === g.carNumber) ?? (byNumber.length === 1 ? byNumber[0] : undefined)
     return who ? row(place(g.position), driverCode(d, who.driverId), team(d, who.constructorId)) : `${place(g.position)} #${g.carNumber}`
   })
   const note = official.length ? '' : '\nOrden según la clasificación; puede cambiar por penalizaciones.'

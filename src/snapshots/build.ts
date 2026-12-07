@@ -103,6 +103,11 @@ export function raceSnapshot(d: SeasonData, pits: PitStopRow[], round: number, c
   const teamThatDay = (driverId: string) =>
     d.results.find((r) => r.round === round && r.driverId === driverId)?.constructorId ?? currentTeam(d, driverId)
 
+  const qualiLines = (kind: 'quali' | 'sprint_quali') =>
+    resultsOf(d, round, kind).map((r) => ({
+      ...driverRef(d, r.driverId, r.constructorId), finish: finishingLabel(r), q1: r.q1, q2: r.q2, q3: r.q3,
+    }))
+
   return {
     ...raceInfo(d, round),
     prev: rounds.includes(round - 1) ? round - 1 : null,
@@ -111,9 +116,8 @@ export function raceSnapshot(d: SeasonData, pits: PitStopRow[], round: number, c
     race: race.map((r) => resultLine(d, r)),
     fastest: fastestLap(d, race),
     sprint: resultsOf(d, round, 'sprint').map((r) => resultLine(d, r)),
-    quali: resultsOf(d, round, 'quali').map((r) => ({
-      ...driverRef(d, r.driverId, r.constructorId), finish: finishingLabel(r), q1: r.q1, q2: r.q2, q3: r.q3,
-    })),
+    quali: qualiLines('quali'),
+    sprintQuali: qualiLines('sprint_quali'),
     pits: pits
       .filter((p) => p.season === d.season && p.round === round)
       .map((p) => ({ ...driverRef(d, p.driverId, teamThatDay(p.driverId)), stop: p.stop, lap: p.lap, duration: p.duration }))

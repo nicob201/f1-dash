@@ -1,6 +1,6 @@
 // El detalle de una carrera. Una sección sin datos no se muestra.
 import { arDate } from '../../src/format/es'
-import type { DriverRef, RaceSnapshot, ResultLine, Track } from '../../src/snapshots/types'
+import type { DriverRef, QualiLine, RaceSnapshot, ResultLine, Track } from '../../src/snapshots/types'
 import { resultPending, trackFacts } from '../lib'
 import { Async, DriverTag, FastestNote, Link, PositionChip, RIGHT, Schedule, Section, useJson, useTitle, WIDE, type Column } from '../ui'
 
@@ -39,6 +39,17 @@ const position = <T extends { finish: string }>(): Column<T> => ({
   cell: (r) => <PositionChip finish={r.finish} />,
   className: 'w-11',
 })
+
+/** Las dos clasificaciones: la sprint llama SQ a sus tandas. */
+const qualiColumns = (prefix: 'Q' | 'SQ'): Column<QualiLine>[] => [
+  position(),
+  driver(),
+  ...(['q1', 'q2', 'q3'] as const).map((q, i) => ({
+    head: `${prefix}${i + 1}`,
+    cell: (r: QualiLine) => r[q] ?? '—',
+    className: `${RIGHT} text-[13px]`,
+  })),
+]
 
 /** La vuelta rápida va en violeta y además se dice, para que no dependa del color. */
 const time: Column<ResultLine> = {
@@ -163,20 +174,9 @@ function Detail({ race }: { race: RaceSnapshot }) {
           columns={[position(), driver(), ...names<ResultLine>(), time, points]}
         />
 
-        <Section
-          title="Clasificación"
-          rows={race.quali}
-          rowKey={byDriver}
-          columns={[
-            position(),
-            driver(),
-            ...(['q1', 'q2', 'q3'] as const).map((q) => ({
-              head: q.toUpperCase(),
-              cell: (r: RaceSnapshot['quali'][number]) => r[q] ?? '—',
-              className: `${RIGHT} text-[13px]`,
-            })),
-          ]}
-        />
+        <Section title="Clasificación" rows={race.quali} rowKey={byDriver} columns={qualiColumns('Q')} />
+
+        <Section title="Clasificación sprint" rows={race.sprintQuali ?? []} rowKey={byDriver} columns={qualiColumns('SQ')} />
 
         <Section
           title="Paradas en boxes"
