@@ -401,9 +401,21 @@ describe('un calendario con nombres o circuitos que no conocemos', () => {
     await sync('2026-12-20T12:00:00Z', w)
     expect(await sync('2026-12-21T12:00:00Z', w)).toBe('reloj calendar 2026 saved')
     expect(names(w.admin)).toEqual([
-      '🏷️ El calendario 2026 trae lo que la web y los avisos no saben mostrar. En inglés: Crater Ring, Moon Grand Prix; ' +
-        'los nombres van en src/format/es.ts y hay que desplegar. Sin trazado: crater; se suma al cruce de src/sources/circuits.ts ' +
-        'y se carga con npm run circuits -- --remote.',
+      '🏷️ El calendario 2026 trae lo que la web y los avisos no saben mostrar. Los nombres van en src/format/es.ts y hay que desplegar. ' +
+        'Un trazado se suma al cruce de src/sources/circuits.ts y se carga con npm run circuits -- --remote. ' +
+        'En inglés: Crater Ring, Moon Grand Prix. Sin trazado: crater.',
     ])
+  })
+  it('con una lista larga, las instrucciones no se cortan', async () => {
+    const renamed = structuredClone(calendar) as any
+    for (const race of renamed.MRData.RaceTable.Races) {
+      race.raceName = `Grand Prix of the Round Number ${race.round} Grand Prix`
+      Object.assign(race.Circuit, { circuitId: `round_${race.round}`, circuitName: `Circuit of the Round Number ${race.round}` })
+    }
+    const w = world({ jolpica: renamed })
+    await sync('2026-12-20T12:00:00Z', w)
+    expect(names(w.admin)).toHaveLength(1)
+    expect(names(w.admin)[0]).toContain('src/format/es.ts')
+    expect(names(w.admin)[0]).toContain('npm run circuits -- --remote')
   })
 })

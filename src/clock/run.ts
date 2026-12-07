@@ -63,12 +63,13 @@ async function checkNames(env: ClockEnv, db: Db, season: number, now: Date, fetc
   const names = [...new Set(rows.flatMap((r) => unknownNames(r)))].sort()
   const untracked = [...new Set(rows.map((r) => r.circuitId).filter((id) => !known.has(id)))].sort()
   if (names.length === 0 && untracked.length === 0) return
+  // Las instrucciones van antes de las listas: la alerta se corta a los 500 caracteres.
   const text = [
     `🏷️ El calendario ${season} trae lo que la web y los avisos no saben mostrar.`,
-    ...(names.length ? [`En inglés: ${names.join(', ')}; los nombres van en src/format/es.ts y hay que desplegar.`] : []),
-    ...(untracked.length
-      ? [`Sin trazado: ${untracked.join(', ')}; se suma al cruce de src/sources/circuits.ts y se carga con npm run circuits -- --remote.`]
-      : []),
+    ...(names.length ? ['Los nombres van en src/format/es.ts y hay que desplegar.'] : []),
+    ...(untracked.length ? ['Un trazado se suma al cruce de src/sources/circuits.ts y se carga con npm run circuits -- --remote.'] : []),
+    ...(names.length ? [`En inglés: ${names.join(', ')}.`] : []),
+    ...(untracked.length ? [`Sin trazado: ${untracked.join(', ')}.`] : []),
   ].join(' ')
   // La clave es la lista: lo mismo no se repite, algo nuevo vuelve a avisar.
   const key = `alert:names:${season}:${[...names, ...untracked.map((id) => `track:${id}`)].join('|')}`
