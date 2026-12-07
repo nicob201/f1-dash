@@ -101,6 +101,14 @@ describe('raceSnapshot', () => {
     expect(s.sprintQuali![0]).toMatchObject({ code: 'ANT', finish: 'DSQ', q1: vegas.quali[0]!.q1, q2: vegas.quali[0]!.q2, q3: '1:33.893' })
     expect(s.quali).toEqual(vegas.quali)
   })
+  it('un descalificado de la clasificación sprint llega sin puesto, como en OpenF1: va al final', () => {
+    const sq = d.results.filter((r) => r.kind === 'quali')
+      .map((r) => ({ ...r, kind: 'sprint_quali' as const, ...(r.position === 5 ? { position: null, positionText: 'D' } : {}) }))
+    const s = raceSnapshot({ ...d, results: [...d.results, ...sq] }, [], 21)
+    expect(s.sprintQuali).toHaveLength(22)
+    expect(s.sprintQuali!.at(-1)).toMatchObject({ code: vegas.quali[4]!.code, finish: 'DSQ' })
+    expect(s.sprintQuali![4]!.code).toBe(vegas.quali[5]!.code)
+  })
   it('paradas de la ronda pedida, ordenadas por vuelta', () => {
     const pits = parsePitStops(pits17)
     const s = raceSnapshot(d, pits, 17)

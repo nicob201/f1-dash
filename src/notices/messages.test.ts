@@ -87,6 +87,15 @@ describe('clasificación', () => {
     expect(pre(m)[0]).toMatch(/^ 2 /)
     expect(pre(m)[21]).toMatch(/^ — VER {2}Red Bull +—$/)
   })
+  it('sprint: un descalificado llega sin puesto, como en OpenF1, y sale DSQ al final', () => {
+    const data = withSprint17()
+    const fifth = data.results.find((r) => r.kind === 'sprint_quali' && r.position === 5)!
+    data.results = data.results.map((r) => (r === fifth ? { ...r, position: null, positionText: 'D' } : r))
+    const lines = pre(qualiMessage(data, 17, 'sprint_quali'))
+    expect(lines).toHaveLength(22)
+    expect(lines[4]).toMatch(/^  6 HAM /)
+    expect(lines[21]).toMatch(new RegExp(`^DSQ ${data.drivers.find((x) => x.driverId === fifth.driverId)!.code} `))
+  })
 })
 
 describe('largada', () => {
