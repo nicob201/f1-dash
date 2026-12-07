@@ -324,6 +324,30 @@ describe('descargas y web', () => {
       ])
       expect(summaries).toContain('reloj abandono quali 2026:22')
     })
+    // La carrera de Qatar empezó el 29/11 a las 16:00Z: se abandona el 2/12 a la misma hora.
+    it('de la carrera, aclara que tampoco quedan las tablas ni su aviso', async () => {
+      const w = world()
+      await run('2026-12-02T16:00:00Z', w, { CHANNEL_ID: undefined })
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar el resultado de la carrera de la ronda 22. Quedan sin cargar el resultado, ' +
+          'las tablas y las paradas, y su aviso no sale. Solo se pueden traer a mano.',
+      ])
+    })
+    it('de una tabla, recuerda que puede haber llegado sin cerrar', async () => {
+      await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position, points) values (2026, 22, 'race', 'x', 'y', 1, 1, 25)").run()
+      const w = world()
+      await run('2026-12-02T16:00:00Z', w, { CHANNEL_ID: undefined })
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar la tabla de pilotos de la ronda 22: no llegó o no cerraba con el resultado. ' +
+          'Sin ella, el aviso del resultado no sale. Si hubo una sanción de puntos, hay que resolverlo a mano.',
+      ])
+    })
+    it('un dato cargado a mano en esa hora no se publica: el aviso ya venció', async () => {
+      await saveResults(db, parseQualifying(quali22))
+      const w = world()
+      await run('2026-12-01T18:30:00Z', w)
+      expect(w.channel).toEqual([])
+    })
     it('de los tiempos, aclara que la clasificación queda con los puestos', async () => {
       await saveResults(db, parseQualifying(quali22))
       const w = world()

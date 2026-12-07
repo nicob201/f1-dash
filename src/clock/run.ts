@@ -5,7 +5,7 @@ import { runDownload } from './download'
 import { alertError, alertOnce, sendDueNotice } from './notify'
 import { arDay, arTime } from '../format/es'
 import { buildPart } from './parts'
-import { planDownloads, type Job, type Late } from './plan'
+import { GIVE_UP, planDownloads, type Job, type Late } from './plan'
 import { donePart, loadClockState, takePart } from './state'
 
 export type ClockEnv = {
@@ -33,9 +33,13 @@ const STUCK = 3
 function lateText({ dataset, round, until, gaveUp }: Late): string {
   const what = `${NAMES[dataset]} de la ronda ${round}`
   if (gaveUp) {
-    return dataset === 'quali-times'
-      ? `⌛ Pasaron 72 h y dejé de buscar ${what}. La clasificación queda solo con los puestos; los tiempos solo se pueden traer a mano.`
-      : `⌛ Pasaron 72 h y dejé de buscar ${what}. Ese dato queda sin cargar: solo se puede traer a mano.`
+    const gone = `⌛ Pasaron 72 h y dejé de buscar ${what}`
+    if (dataset === 'quali-times') return `${gone}. La clasificación queda solo con los puestos; los tiempos solo se pueden traer a mano.`
+    if (dataset === 'race') return `${gone}. Quedan sin cargar el resultado, las tablas y las paradas, y su aviso no sale. Solo se pueden traer a mano.`
+    if (dataset.startsWith('standings')) {
+      return `${gone}: no llegó o no cerraba con el resultado. Sin ella, el aviso del resultado no sale. Si hubo una sanción de puntos, hay que resolverlo a mano.`
+    }
+    return `${gone}. Ese dato queda sin cargar: solo se puede traer a mano.`
   }
   const retry = `Sigo probando cada 30 min hasta el ${arDay(until)} a las ${arTime(until)}.`
   if (dataset === 'quali-times') return `⏳ Pasaron 6 h y OpenF1 no dio ${what}. El aviso sale solo con los puestos. ${retry}`
@@ -69,7 +73,9 @@ export async function tick(env: ClockEnv, now: Date, fetcher: typeof fetch = fet
 
     let delivered = false
     await step('aviso', async () => {
-      const notice = await sendDueNotice(env, state, now, fetcher)
+      // La hora de más que trae el estado es para avisar el abandono: lo que aparezca después de las 72 h no se publica.
+      const live = state.sessions.filter((s) => now.getTime() - s.startsAt.getTime() < GIVE_UP)
+      const notice = await sendDueNotice(env, { ...state, sessions: live }, now, fetcher)
       if (!notice) return
       done.push(`aviso ${notice.key} ${notice.result}`)
       // Uno que no salió se reintenta cada minuto: no puede frenar las descargas ni la web.
