@@ -1,5 +1,5 @@
 // Nombres y fechas como salen en los mensajes. Jolpica manda todo en inglés.
-import type { ResultRow, SessionKind } from '../types'
+import type { RaceRow, ResultRow, SessionKind } from '../types'
 
 // clave: raceName sin " Grand Prix" → [cómo se llama el GP, dónde se corre]
 const GP: Record<string, [string, string]> = {
@@ -26,10 +26,18 @@ const GP: Record<string, [string, string]> = {
   'Las Vegas': ['de Las Vegas', 'Las Vegas'],
   Qatar: ['de Qatar', 'Qatar'],
   'Abu Dhabi': ['de Abu Dabi', 'Abu Dabi'],
+  Bahrain: ['de Baréin', 'Baréin'],
+  'Saudi Arabian': ['de Arabia Saudita', 'Arabia Saudita'],
 }
 
-// Los que ya son un nombre propio (Red Bull Ring, Monza…) quedan como vienen.
+// Los que ya son un nombre propio quedan como vienen, pero están: lo que no está en el mapa es un circuito que no conocemos.
 const CIRCUITS: Record<string, string> = {
+  'Red Bull Ring': 'Red Bull Ring',
+  Hungaroring: 'Hungaroring',
+  'Autodromo Nazionale di Monza': 'Autodromo Nazionale di Monza',
+  Madring: 'Madring',
+  'Autódromo Hermanos Rodríguez': 'Autódromo Hermanos Rodríguez',
+  'Autódromo José Carlos Pace': 'Autódromo José Carlos Pace',
   'Albert Park Grand Prix Circuit': 'Circuito de Albert Park',
   'Shanghai International Circuit': 'Circuito Internacional de Shanghái',
   'Suzuka Circuit': 'Circuito de Suzuka',
@@ -47,6 +55,8 @@ const CIRCUITS: Record<string, string> = {
   'Las Vegas Strip Street Circuit': 'Circuito urbano de Las Vegas Strip',
   'Lusail International Circuit': 'Circuito Internacional de Lusail',
   'Yas Marina Circuit': 'Circuito de Yas Marina',
+  'Bahrain International Circuit': 'Circuito Internacional de Baréin',
+  'Jeddah Corniche Circuit': 'Circuito urbano de Yeda',
 }
 
 export function gpName(raceName: string) {
@@ -57,6 +67,12 @@ export function gpName(raceName: string) {
     circuit: (name: string) => CIRCUITS[name] ?? name,
   }
 }
+
+/** Los nombres de un GP y su circuito que saldrían en inglés: no están en los mapas. */
+export const unknownNames = (race: Pick<RaceRow, 'name' | 'circuit'>): string[] => [
+  ...(Object.hasOwn(GP, race.name.replace(/ Grand Prix$/, '')) ? [] : [race.name]),
+  ...(Object.hasOwn(CIRCUITS, race.circuit) ? [] : [race.circuit]),
+]
 
 const TEAMS: Record<string, string> = {
   'Alpine F1 Team': 'Alpine',

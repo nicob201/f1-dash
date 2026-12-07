@@ -2,7 +2,8 @@
 // respuestas reales. Las horas a las que llega cada una son supuestos: no se midió ninguna sprint.
 import { env } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/d1'
-import { saveCalendar, saveResults, saveStandings } from '../db/save'
+import { saveCalendar, saveCircuits, saveResults, saveStandings } from '../db/save'
+import { tracks } from '../notices/__fixtures__/season'
 import { buildSnapshots } from '../snapshots/refresh'
 import type { RaceSnapshot } from '../snapshots/types'
 import calendar from '../sources/__fixtures__/calendar-2026.json'
@@ -76,6 +77,7 @@ beforeEach(async () => {
   await env.DB.batch(tables.map((t) => env.DB.prepare(`delete from ${t}`)))
   const { races, sessions } = parseCalendar(calendar)
   await saveCalendar(db, races, matchSessionKeys(sessions, parseSessions(of1Sessions)))
+  await saveCircuits(db, tracks(races))
   await saveResults(db, parseResults(results16, 'race'))
   await saveStandings(db, [...parseStandings(drivers16, 'drivers'), ...parseStandings(constructors16, 'constructors')])
   await buildSnapshots(db)
