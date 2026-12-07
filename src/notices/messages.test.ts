@@ -102,6 +102,13 @@ describe('largada', () => {
         'Orden según la clasificación; puede cambiar por penalizaciones.',
     )
   })
+  it('sin el auto en la clasificación, el piloto con ese número; si lo tienen dos, no se adivina', () => {
+    const ver = d.drivers.find((x) => x.carNumber === 3)!
+    const alone = { ...d, results: [], grids: [grid(3, 1)] }
+    expect(pre(startMessage(alone, 21, 'race'))).toEqual([' 1 VER  Red Bull'])
+    const shared = { ...alone, drivers: [...d.drivers, { ...ver, driverId: 'otro', code: 'OTR' }] }
+    expect(pre(startMessage(shared, 21, 'race'))).toEqual([' 1 #3'])
+  })
   it('sin datos sale solo el título, y nunca dice "largó"', () => {
     expect(startMessage(d, 22, 'race')).toBe('🚦 <b>Hora de largada en Qatar</b>')
     expect(startMessage(d, 21, 'race')).not.toMatch(/largó/i)
