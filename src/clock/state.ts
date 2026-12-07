@@ -11,7 +11,7 @@ const HOUR = 3_600_000
 const BEHIND = GIVE_UP + HOUR
 const AHEAD = 48 * HOUR
 const SENT_DAYS = 7 * 24 * HOUR
-/** Un reclamo de hace un mes ya no puede repetir nada: las sesiones se abandonan a las 72 horas. */
+/** Un reclamo de hace un mes ya no repite avisos ni alertas de sesión, que se abandonan antes. La de nombres sí vuelve, si sigue sin resolver: es un recordatorio. */
 const KEEP = 30 * 24 * HOUR
 const CALENDAR_KEY = 'clock:calendar:'
 

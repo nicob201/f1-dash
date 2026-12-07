@@ -1,10 +1,11 @@
 import { env } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/d1'
-import { saveCalendar, saveResults, saveStandings } from '../db/save'
-import { season2026 } from '../notices/__fixtures__/season'
+import { saveCalendar, saveCircuits, saveResults, saveStandings } from '../db/save'
+import { season2026, tracks } from '../notices/__fixtures__/season'
+import calendar from '../sources/__fixtures__/calendar-2026.json'
 import grid22 from '../sources/__fixtures__/of1-grid-11424.json'
 import quali22 from '../sources/__fixtures__/qualifying-2026-22.json'
-import { parseQualifying } from '../sources/jolpica'
+import { parseCalendar, parseQualifying } from '../sources/jolpica'
 import { tick, type ClockEnv } from './run'
 import { claim, markCalendarSynced, queueParts } from './state'
 
@@ -374,5 +375,47 @@ describe('descargas y web', () => {
       await tick({ ...base, DB }, new Date('2026-11-29T16:01:00Z'), w.fetcher)
       expect(w.admin).toEqual([])
     })
+  })
+})
+
+describe('un calendario con nombres o circuitos que no conocemos', () => {
+  /** Un 20/12 no hay sesiones cerca: a las 12:00 solo toca el calendario 2026. */
+  async function sync(at: string, w: ReturnType<typeof world>) {
+    await markCalendarSynced(db, 2027, new Date(at))
+    return tick({ ...base, CHANNEL_ID: undefined }, new Date(at), w.fetcher)
+  }
+  const names = (admin: string[]) => admin.filter((t) => t.startsWith('🏷️'))
+
+  beforeEach(() => saveCircuits(db, tracks(parseCalendar(calendar).races)))
+
+  it('el de 2026 no avisa', async () => {
+    const w = world({ jolpica: calendar })
+    expect(await sync('2026-12-20T12:00:00Z', w)).toBe('reloj calendar 2026 saved')
+    expect(w.admin).toEqual([])
+  })
+  it('uno nuevo avisa una sola vez qué falta y cómo se resuelve', async () => {
+    const moon = structuredClone(calendar) as any
+    moon.MRData.RaceTable.Races[0].raceName = 'Moon Grand Prix'
+    Object.assign(moon.MRData.RaceTable.Races[0].Circuit, { circuitId: 'crater', circuitName: 'Crater Ring' })
+    const w = world({ jolpica: moon })
+    await sync('2026-12-20T12:00:00Z', w)
+    expect(await sync('2026-12-21T12:00:00Z', w)).toBe('reloj calendar 2026 saved')
+    expect(names(w.admin)).toEqual([
+      '🏷️ El calendario 2026 trae lo que la web y los avisos no saben mostrar. Los nombres van en src/format/es.ts y hay que desplegar. ' +
+        'Un trazado se suma al cruce de src/sources/circuits.ts y se carga con npm run circuits -- --remote. ' +
+        'En inglés: Crater Ring, Moon Grand Prix. Sin trazado: crater.',
+    ])
+  })
+  it('con una lista larga, las instrucciones no se cortan', async () => {
+    const renamed = structuredClone(calendar) as any
+    for (const race of renamed.MRData.RaceTable.Races) {
+      race.raceName = `Grand Prix of the Round Number ${race.round} Grand Prix`
+      Object.assign(race.Circuit, { circuitId: `round_${race.round}`, circuitName: `Circuit of the Round Number ${race.round}` })
+    }
+    const w = world({ jolpica: renamed })
+    await sync('2026-12-20T12:00:00Z', w)
+    expect(names(w.admin)).toHaveLength(1)
+    expect(names(w.admin)[0]).toContain('src/format/es.ts')
+    expect(names(w.admin)[0]).toContain('npm run circuits -- --remote')
   })
 })

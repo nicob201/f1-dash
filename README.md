@@ -56,6 +56,7 @@ Un cron por minuto, que le pasa la hora a un Durable Object (`Clock`): ahí el p
 - `npx wrangler tail` muestra una línea `reloj …` por cada ejecución que hizo algo. Cuando un dato de OpenF1 todavía no está, otra línea `openf1 not-yet: …` dice el motivo.
 - Los avisos ya mandados están en la tabla `notices`. Para volver a mandar uno dudoso, borrar su fila mientras todavía le toque salir; para saltear uno, insertarla.
 - Un dato que no llega a las 6 h del fin de su sesión manda una alerta que dice hasta cuándo se sigue probando. A las 72 h del inicio el reloj lo abandona y avisa, una sola vez, qué quedó sin cargar.
+- Al cargar un calendario, si trae un GP o un circuito sin nombre en castellano, o un circuito sin trazado, avisa una vez qué falta y cómo sumarlo.
 - Si Jolpica publica la clasificación sin tiempos, los completa con OpenF1; el aviso los espera hasta 6 h. `npm run seed` los conserva mientras Jolpica siga sin tiempos.
 - Sprint: el aviso de la clasificación sprint sale solo antes de la sprint, y el de su resultado, solo antes de la carrera. Después el dato se carga igual en la web, sin avisar. Detalle en `docs/superpowers/specs/2026-11-30-sprint-design.md`.
 - La clasificación sprint sale de OpenF1 y cada auto se identifica por su número. Si uno no se conoce, espera al resultado de la sprint (el log dice cuáles faltan).
