@@ -7,7 +7,7 @@ Proyecto de un fan. No es un sitio oficial de la Fórmula 1. Datos: Jolpica y Op
 - Diseño: `docs/2026-11-25-f1-dash-design.md`
 - Planes: `docs/superpowers/plans/`
 
-**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado, la web está completa y el reloj (descarga de datos, avisos en el canal y actualización de la web) está desplegado. Falta probarlo en vivo con el GP de Abu Dabi. La sprint está probada solo con respuestas guardadas: la primera prueba en vivo será en 2027. El canal por ahora es privado, para probarlo con pocas personas.
+**Estado:** el bot contesta `/proxima`, `/ultima` y `/campeonato` por privado, la web está completa y el reloj (descarga de datos, avisos en el canal y actualización de la web) está desplegado. Se probó en vivo con el GP de Abu Dabi 2026, sin fallas. También descarga la sprint, probada solo con respuestas guardadas: la primera prueba en vivo será en 2027. El canal por ahora es privado, para probarlo con pocas personas.
 
 ## Comandos
 
