@@ -84,10 +84,11 @@ export async function saveResults(db: Db, parsed: ParsedResults): Promise<void> 
  * En esas rondas, los tiempos guardados se conservan por número de auto: volver a guardar no los borra.
  */
 export function keepStoredTimes(incoming: ResultRow[], stored: ResultRow[]): ResultRow[] {
-  const timesOf = new Map(stored.map((r) => [`${r.round}:${r.carNumber}`, r]))
-  const timed = new Set(incoming.map((r) => r.round).filter((round) => hasTimes(incoming.filter((r) => r.round === round))))
+  const key = (r: ResultRow) => `${r.season}:${r.kind}:${r.round}:${r.carNumber}`
+  const timesOf = new Map(stored.map((r) => [key(r), r]))
+  const timed = new Set(incoming.filter((r) => hasTimes([r])).map((r) => r.round))
   return incoming.map((r) => {
-    const old = timed.has(r.round) ? undefined : timesOf.get(`${r.round}:${r.carNumber}`)
+    const old = timed.has(r.round) ? undefined : timesOf.get(key(r))
     return old ? { ...r, q1: old.q1, q2: old.q2, q3: old.q3 } : r
   })
 }

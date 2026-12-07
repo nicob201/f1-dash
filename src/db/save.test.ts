@@ -124,6 +124,10 @@ describe('una clasificación de Jolpica sin tiempos conserva los que completó O
     expect(keepStoredTimes(bare, stored)).toEqual(quali)
     expect(keepStoredTimes(bare, quali.map((r) => ({ ...r, round: 20 })))).toEqual(bare)
   })
+  it('solo de la clasificación de la misma temporada', () => {
+    const other = [...quali.map((r) => ({ ...r, season: 2025 })), ...quali.map((r) => ({ ...r, kind: 'sprint_quali' as const }))]
+    expect(keepStoredTimes(bare, other)).toEqual(bare)
+  })
   it('una ronda con tiempos de Jolpica se queda con los suyos', () => {
     expect(keepStoredTimes(quali, quali.map((r) => ({ ...r, q1: '9:99.999' })))).toEqual(quali)
   })
