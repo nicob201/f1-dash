@@ -217,7 +217,11 @@ async function correctedSprintQuali(db: Db, job: SessionJob, sprint: ResultRow[]
     const exact = byNumber.get(r.carNumber)
     return exact ? { ...r, driverId: exact.driverId, constructorId: exact.constructorId } : r
   })
-  return new Set(rows.map((r) => r.driverId)).size === rows.length ? rows : []
+  const ids = rows.map((r) => r.driverId)
+  const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))]
+  if (twice.length === 0) return rows
+  console.log(`clasificación sprint ${job.season}:${job.round} sin corregir: quedaría repetido ${twice.join(', ')}`)
+  return []
 }
 
 export async function runDownload(db: Db, job: Job, now: Date, fetcher: typeof fetch = fetch): Promise<Outcome> {

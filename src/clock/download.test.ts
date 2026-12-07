@@ -479,8 +479,11 @@ describe('la sprint', () => {
     const partial = structuredClone(sprint17) as any
     const race = partial.MRData.RaceTable.Races[0]
     race.SprintResults = race.SprintResults.filter((r: any) => r.number !== '55')
+    const lines = logs()
     expect(await run(SPRINT, partial)).toBe('saved')
     expect(await rowsOf('sprint_quali')).toEqual(before)
+    // Sin esta línea, la web queda con un piloto mal y el log no lo dice.
+    expect(lines()).toEqual(['clasificación sprint 2026:17 sin corregir: quedaría repetido max_verstappen'])
     expect(await count("results where round = 17 and kind = 'sprint'")).toBe(21)
   })
 })
