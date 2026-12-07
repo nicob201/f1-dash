@@ -2,8 +2,8 @@
 // y a las horas en que las vio el Worker de medición.
 import { env } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/d1'
-import { saveCalendar, saveResults, saveStandings } from '../db/save'
-import { season2026 } from '../notices/__fixtures__/season'
+import { saveCalendar, saveCircuits, saveResults, saveStandings } from '../db/save'
+import { season2026, tracks } from '../notices/__fixtures__/season'
 import { buildSnapshots } from '../snapshots/refresh'
 import calendar from '../sources/__fixtures__/calendar-2026.json'
 import constructors22 from '../sources/__fixtures__/constructorstandings-2026-22.json'
@@ -63,6 +63,7 @@ function answer(url: URL, now: Date): Response {
 it('el fin de semana de Qatar sale solo', { timeout: 180_000 }, async () => {
   const d = season2026()
   await saveCalendar(db, d.races, matchSessionKeys(d.sessions, parseSessions(of1Sessions)))
+  await saveCircuits(db, tracks(d.races))
   await saveResults(db, d)
   await saveStandings(db, d.standings)
   await buildSnapshots(db)

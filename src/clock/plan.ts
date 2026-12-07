@@ -12,14 +12,15 @@ export type Job =
   | { source: 'jolpica'; dataset: Exclude<Dataset, FromOpenF1>; season: number; round: number }
   | { source: 'openf1'; dataset: FromOpenF1; season: number; round: number; sessionKey: number }
   | { source: 'jolpica'; dataset: 'calendar'; season: number }
+/** `until`: cuándo se deja de pedir. Desde ahí, `gaveUp`: el dato no se va a cargar solo. */
 export type Late = {
   dataset: 'quali' | 'quali-times' | 'race' | 'standings-drivers' | 'standings-constructors' | 'sprint-quali' | 'sprint'
-  season: number; round: number
+  season: number; round: number; until: Date; gaveUp: boolean
 }
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
-const GIVE_UP = 72 * HOUR
+export const GIVE_UP = 72 * HOUR
 const LATE = 6 * HOUR
 const GRID_WINDOW = 3 * HOUR
 
@@ -51,6 +52,9 @@ export function planDownloads(input: {
     const { season, round } = s
     const start = s.startsAt.getTime()
     const missing = (dataset: Dataset) => !have.has(`${season}:${round}:${dataset}`)
+    const until = start + GIVE_UP
+    const gaveUp = now >= until
+    const lateOf = (dataset: Late['dataset']): Late => ({ dataset, season, round, until: new Date(until), gaveUp })
 
     const sibling = (kind: SessionRow['kind']) =>
       input.sessions.find((q) => q.season === season && q.round === round && q.kind === kind)
@@ -71,31 +75,31 @@ export function planDownloads(input: {
       }
     }
     // La clasificación sprint solo existe en OpenF1.
-    if (s.kind === 'sprint_quali' && missing('sprint-quali') && now < start + GIVE_UP) {
+    if (s.kind === 'sprint_quali' && missing('sprint-quali')) {
       const from = start + 45 * MINUTE
-      if (s.openf1Key && now >= from && onTurn(now, from, now < from + LATE ? 5 : 30)) {
+      if (!gaveUp && s.openf1Key && now >= from && onTurn(now, from, now < from + LATE ? 5 : 30)) {
         openf1.push({ source: 'openf1', dataset: 'sprint-quali', season, round, sessionKey: s.openf1Key })
       }
-      if (now >= from + LATE) late.push({ dataset: 'sprint-quali', season, round })
+      if (now >= from + LATE) late.push(lateOf('sprint-quali'))
     }
 
     const results = RESULTS[s.kind]
     if (!results) continue
 
     // Los tiempos que Jolpica no trajo salen de OpenF1. La grilla va antes: se agrega primero, por ser la carrera.
-    if (s.kind === 'quali' && !missing('quali') && missing('quali-times') && now < start + GIVE_UP) {
+    if (s.kind === 'quali' && !missing('quali') && missing('quali-times')) {
       const from = start + results.end
-      if (s.openf1Key && now >= from && onTurn(now, from, now < from + LATE ? 5 : 30)) {
+      if (!gaveUp && s.openf1Key && now >= from && onTurn(now, from, now < from + LATE ? 5 : 30)) {
         openf1.push({ source: 'openf1', dataset: 'quali-times', season, round, sessionKey: s.openf1Key })
       }
-      if (now >= from + LATE) late.push({ dataset: 'quali-times', season, round })
+      if (now >= from + LATE) late.push(lateOf('quali-times'))
     }
     const from = start + results.end
     const dataset = results.chain.find(missing)
-    if (!dataset || now < from || now >= start + GIVE_UP) continue
-    if (onTurn(now, from, now < from + LATE ? 2 : 30)) jolpica.push({ source: 'jolpica', dataset, season, round })
+    if (!dataset || now < from) continue
+    if (!gaveUp && onTurn(now, from, now < from + LATE ? 2 : 30)) jolpica.push({ source: 'jolpica', dataset, season, round })
     // Sin paradas la web sigue entera: no vale una alerta.
-    if (now >= from + LATE && dataset !== 'pit-stops') late.push({ dataset, season, round })
+    if (now >= from + LATE && dataset !== 'pit-stops') late.push(lateOf(dataset))
   }
 
   // Las tablas no cierran sin los puntos de la sprint: si las dos tocan, va la sprint. Sin esperarla, una cancelada no frena la carrera.

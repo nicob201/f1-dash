@@ -1,6 +1,6 @@
 import calendar from '../sources/__fixtures__/calendar-2026.json'
 import { parseCalendar } from '../sources/jolpica'
-import { arDate, arDay, arTime, escapeHtml, gpName, previewAt, sessionLabel, statusLabel, teamName } from './es'
+import { arDate, arDay, arTime, escapeHtml, gpName, previewAt, sessionLabel, statusLabel, teamName, unknownNames } from './es'
 
 const { races } = parseCalendar(calendar)
 
@@ -16,6 +16,17 @@ it('las 23 carreras de 2026 están traducidas, con su circuito', () => {
     expect(gpName(r.name).gp).toMatch(/^GP de /)
     expect(gpName(r.name).circuit(r.circuit)).not.toMatch(/\b(Circuit$|International|Street|Grand Prix)/)
   }
+})
+it('Baréin y Arabia Saudita, por si vuelven en 2027', () => {
+  expect(gpName('Bahrain Grand Prix')).toMatchObject({ gp: 'GP de Baréin', place: 'en Baréin' })
+  expect(gpName('Saudi Arabian Grand Prix')).toMatchObject({ gp: 'GP de Arabia Saudita', place: 'en Arabia Saudita' })
+  expect(gpName('Bahrain Grand Prix').circuit('Bahrain International Circuit')).toBe('Circuito Internacional de Baréin')
+  expect(gpName('Saudi Arabian Grand Prix').circuit('Jeddah Corniche Circuit')).toBe('Circuito urbano de Yeda')
+})
+it('conocido es estar en los mapas: los nombres propios también', () => {
+  expect(races.flatMap(unknownNames)).toEqual([])
+  expect(unknownNames({ name: 'Moon Grand Prix', circuit: 'Crater Ring' })).toEqual(['Moon Grand Prix', 'Crater Ring'])
+  expect(unknownNames({ name: 'constructor', circuit: 'toString' })).toEqual(['constructor', 'toString'])
 })
 it('un GP desconocido sale como viene', () => {
   expect(gpName('Moon Grand Prix')).toMatchObject({ gp: 'Moon Grand Prix', place: 'en Moon Grand Prix' })

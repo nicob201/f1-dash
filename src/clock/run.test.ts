@@ -1,10 +1,11 @@
 import { env } from 'cloudflare:workers'
 import { drizzle } from 'drizzle-orm/d1'
-import { saveCalendar, saveResults, saveStandings } from '../db/save'
-import { season2026 } from '../notices/__fixtures__/season'
+import { saveCalendar, saveCircuits, saveResults, saveStandings } from '../db/save'
+import { season2026, tracks } from '../notices/__fixtures__/season'
+import calendar from '../sources/__fixtures__/calendar-2026.json'
 import grid22 from '../sources/__fixtures__/of1-grid-11424.json'
 import quali22 from '../sources/__fixtures__/qualifying-2026-22.json'
-import { parseQualifying } from '../sources/jolpica'
+import { parseCalendar, parseQualifying } from '../sources/jolpica'
 import { tick, type ClockEnv } from './run'
 import { claim, markCalendarSynced, queueParts } from './state'
 
@@ -213,7 +214,7 @@ describe('descargas y web', () => {
     expect(w.admin).toEqual([])
     await run('2026-11-29T01:00:00Z', w)
     await run('2026-11-29T01:30:00Z', w)
-    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó la clasificación de la ronda 22. Sigo probando cada 30 min.'])
+    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó la clasificación de la ronda 22. Sigo probando cada 30 min hasta el Mar 1 a las 15:00.'])
   })
   it('si la alerta no sale, se reintenta en la próxima ejecución', async () => {
     const w = world()
@@ -287,20 +288,20 @@ describe('descargas y web', () => {
     const w = world()
     await run('2026-11-29T01:01:00Z', w, { CHANNEL_ID: undefined })
     expect(w.admin).toEqual([
-      '⏳ Pasaron 6 h y OpenF1 no dio los tiempos de la clasificación de la ronda 22. El aviso sale solo con los puestos. Sigo probando cada 30 min.',
+      '⏳ Pasaron 6 h y OpenF1 no dio los tiempos de la clasificación de la ronda 22. El aviso sale solo con los puestos. Sigo probando cada 30 min hasta el Mar 1 a las 15:00.',
     ])
   })
   it('de la clasificación sprint, el atraso aclara que el aviso puede no salir', async () => {
     const w = world()
     await run('2026-10-09T19:15:00Z', w, { CHANNEL_ID: undefined })
     expect(w.admin).toEqual([
-      '⏳ Pasaron 6 h y todavía no tengo la clasificación sprint de la ronda 17. Si no llega antes de la sprint, ese aviso no sale. Sigo probando cada 30 min.',
+      '⏳ Pasaron 6 h y todavía no tengo la clasificación sprint de la ronda 17. Si no llega antes de la sprint, ese aviso no sale. Sigo probando cada 30 min hasta el Lun 12 a las 09:30.',
     ])
   })
   it('el atraso del resultado de la sprint', async () => {
     const w = world()
     await run('2026-10-10T16:00:00Z', w, { CHANNEL_ID: undefined })
-    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó el resultado de la sprint de la ronda 17. Sigo probando cada 30 min.'])
+    expect(w.admin).toEqual(['⏳ Pasaron 6 h y no llegó el resultado de la sprint de la ronda 17. Sigo probando cada 30 min hasta el Mar 13 a las 06:00.'])
   })
   it('de una tabla, el atraso aclara que puede no cerrar', async () => {
     await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position, points) values (2026, 22, 'race', 'x', 'y', 1, 1, 25)").run()
@@ -308,8 +309,54 @@ describe('descargas y web', () => {
     await claimKeys('alert:late:2026:22:quali')
     await run('2026-11-30T00:01:00Z', w)
     expect(w.admin).toEqual([
-      '⏳ Pasaron 6 h y la tabla de pilotos de la ronda 22 no llegó o no cierra con el resultado. Sigo probando cada 30 min. Si hubo una sanción de puntos, hay que resolverlo a mano.',
+      '⏳ Pasaron 6 h y la tabla de pilotos de la ronda 22 no llegó o no cierra con el resultado. Sigo probando cada 30 min hasta el Mié 2 a las 13:00. Si hubo una sanción de puntos, hay que resolverlo a mano.',
     ])
+  })
+  describe('al abandonar un dato que falta', () => {
+    // La clasificación de Qatar empezó el 28/11 a las 18:00Z: se abandona el 1/12 a la misma hora.
+    const gaveUp = (admin: string[]) => admin.filter((t) => t.startsWith('⌛'))
+
+    it('lo avisa una sola vez y dice qué queda sin cargar', async () => {
+      const w = world()
+      const summaries = []
+      for (const minute of ['00', '01', '02']) summaries.push(await run(`2026-12-01T18:${minute}:00Z`, w, { CHANNEL_ID: undefined }))
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar la clasificación de la ronda 22. Ese dato queda sin cargar: solo se puede traer a mano.',
+      ])
+      expect(summaries).toContain('reloj abandono quali 2026:22')
+    })
+    // La carrera de Qatar empezó el 29/11 a las 16:00Z: se abandona el 2/12 a la misma hora.
+    it('de la carrera, aclara que tampoco quedan las tablas ni su aviso', async () => {
+      const w = world()
+      await run('2026-12-02T16:00:00Z', w, { CHANNEL_ID: undefined })
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar el resultado de la carrera de la ronda 22. Quedan sin cargar el resultado, ' +
+          'las tablas y las paradas, y su aviso no sale. Solo se pueden traer a mano.',
+      ])
+    })
+    it('de una tabla, recuerda que puede haber llegado sin cerrar', async () => {
+      await env.DB.prepare("insert into results (season, round, kind, driver_id, constructor_id, car_number, position, points) values (2026, 22, 'race', 'x', 'y', 1, 1, 25)").run()
+      const w = world()
+      await run('2026-12-02T16:00:00Z', w, { CHANNEL_ID: undefined })
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar la tabla de pilotos de la ronda 22: no llegó o no cerraba con el resultado. ' +
+          'Sin ella, el aviso del resultado no sale. Si hubo una sanción de puntos, hay que resolverlo a mano.',
+      ])
+    })
+    it('un dato cargado a mano en esa hora no se publica: el aviso ya venció', async () => {
+      await saveResults(db, parseQualifying(quali22))
+      const w = world()
+      await run('2026-12-01T18:30:00Z', w)
+      expect(w.channel).toEqual([])
+    })
+    it('de los tiempos, aclara que la clasificación queda con los puestos', async () => {
+      await saveResults(db, parseQualifying(quali22))
+      const w = world()
+      for (const minute of ['00', '01', '02']) await run(`2026-12-01T18:${minute}:00Z`, w, { CHANNEL_ID: undefined })
+      expect(gaveUp(w.admin)).toEqual([
+        '⌛ Pasaron 72 h y dejé de buscar los tiempos de la clasificación de la ronda 22. La clasificación queda solo con los puestos; los tiempos solo se pueden traer a mano.',
+      ])
+    })
   })
   it('sin nada que hacer no devuelve resumen', async () => {
     expect(await run('2026-12-20T12:00:00Z')).toBeNull()
@@ -328,5 +375,47 @@ describe('descargas y web', () => {
       await tick({ ...base, DB }, new Date('2026-11-29T16:01:00Z'), w.fetcher)
       expect(w.admin).toEqual([])
     })
+  })
+})
+
+describe('un calendario con nombres o circuitos que no conocemos', () => {
+  /** Un 20/12 no hay sesiones cerca: a las 12:00 solo toca el calendario 2026. */
+  async function sync(at: string, w: ReturnType<typeof world>) {
+    await markCalendarSynced(db, 2027, new Date(at))
+    return tick({ ...base, CHANNEL_ID: undefined }, new Date(at), w.fetcher)
+  }
+  const names = (admin: string[]) => admin.filter((t) => t.startsWith('🏷️'))
+
+  beforeEach(() => saveCircuits(db, tracks(parseCalendar(calendar).races)))
+
+  it('el de 2026 no avisa', async () => {
+    const w = world({ jolpica: calendar })
+    expect(await sync('2026-12-20T12:00:00Z', w)).toBe('reloj calendar 2026 saved')
+    expect(w.admin).toEqual([])
+  })
+  it('uno nuevo avisa una sola vez qué falta y cómo se resuelve', async () => {
+    const moon = structuredClone(calendar) as any
+    moon.MRData.RaceTable.Races[0].raceName = 'Moon Grand Prix'
+    Object.assign(moon.MRData.RaceTable.Races[0].Circuit, { circuitId: 'crater', circuitName: 'Crater Ring' })
+    const w = world({ jolpica: moon })
+    await sync('2026-12-20T12:00:00Z', w)
+    expect(await sync('2026-12-21T12:00:00Z', w)).toBe('reloj calendar 2026 saved')
+    expect(names(w.admin)).toEqual([
+      '🏷️ El calendario 2026 trae lo que la web y los avisos no saben mostrar. Los nombres van en src/format/es.ts y hay que desplegar. ' +
+        'Un trazado se suma al cruce de src/sources/circuits.ts y se carga con npm run circuits -- --remote. ' +
+        'En inglés: Crater Ring, Moon Grand Prix. Sin trazado: crater.',
+    ])
+  })
+  it('con una lista larga, las instrucciones no se cortan', async () => {
+    const renamed = structuredClone(calendar) as any
+    for (const race of renamed.MRData.RaceTable.Races) {
+      race.raceName = `Grand Prix of the Round Number ${race.round} Grand Prix`
+      Object.assign(race.Circuit, { circuitId: `round_${race.round}`, circuitName: `Circuit of the Round Number ${race.round}` })
+    }
+    const w = world({ jolpica: renamed })
+    await sync('2026-12-20T12:00:00Z', w)
+    expect(names(w.admin)).toHaveLength(1)
+    expect(names(w.admin)[0]).toContain('src/format/es.ts')
+    expect(names(w.admin)[0]).toContain('npm run circuits -- --remote')
   })
 })

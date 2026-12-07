@@ -51,7 +51,7 @@ Un aviso fallido no frena el resto *(autor, 2026-11-30, al aprobar el plan)*: si
 
 Dos funciones puras deciden, sin I/O y con `ahora` como parámetro: `decideNotices`, que ya existe, y una nueva para las descargas. Ahí van los tests de la lógica.
 
-**Qué se lee cada minuto** *(propuesta)*: solo las sesiones que empezaron hace 72 horas o menos o que empiezan en las próximas 48, los avisos ya reclamados, y qué datos hay de esas rondas. Nunca la temporada entera. Consecuencia: **a las 72 horas el reloj abandona una sesión**. Un aviso de resultado cuyos datos aparezcan después no se publica. Esto cambia el "los avisos de resultado no vencen" del diseño general.
+**Qué se lee cada minuto** *(propuesta)*: solo las sesiones que empezaron hace 73 horas o menos o que empiezan en las próximas 48, los avisos ya reclamados, y qué datos hay de esas rondas. Nunca la temporada entera. Consecuencia: **a las 72 horas el reloj abandona una sesión**. Un aviso de resultado cuyos datos aparezcan después no se publica. La hora extra de lectura sirve solo para avisarle una vez al autor qué dato quedó sin cargar *(autor, 2026-12-07)*; la alerta de atraso de las 6 horas dice hasta cuándo se sigue probando. Esto cambia el "los avisos de resultado no vencen" del diseño general.
 
 ## 5. Descargas
 

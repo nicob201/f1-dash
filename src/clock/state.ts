@@ -4,14 +4,14 @@ import type { Db } from '../db/save'
 import { grids, kv, notices, pending, pitStops, results, sessions, standings } from '../db/schema'
 import { hasTimes, type SeasonData } from '../notices/data'
 import type { SessionRow } from '../types'
-import type { Dataset, Have } from './plan'
+import { GIVE_UP, type Dataset, type Have } from './plan'
 
 const HOUR = 3_600_000
-/** Hacia atrás, hasta que el reloj abandona una sesión; hacia adelante, para llegar a la previa. */
-const BEHIND = 72 * HOUR
+/** Hacia atrás, hasta una hora después de abandonar una sesión, para avisar qué quedó sin cargar; hacia adelante, para llegar a la previa. */
+const BEHIND = GIVE_UP + HOUR
 const AHEAD = 48 * HOUR
 const SENT_DAYS = 7 * 24 * HOUR
-/** Un reclamo de hace un mes ya no puede repetir nada: las sesiones se abandonan a las 72 horas. */
+/** Un reclamo de hace un mes ya no repite avisos ni alertas de sesión, que se abandonan antes. La de nombres sí vuelve, si sigue sin resolver: es un recordatorio. */
 const KEEP = 30 * 24 * HOUR
 const CALENDAR_KEY = 'clock:calendar:'
 

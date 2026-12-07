@@ -5,7 +5,12 @@ import drivers21 from '../../sources/__fixtures__/driverstandings-2026-21.json'
 import quali21 from '../../sources/__fixtures__/qualifying-2026-21.json'
 import results21 from '../../sources/__fixtures__/results-2026-21.json'
 import { mergeResults, parseCalendar, parseQualifying, parseResults, parseStandings } from '../../sources/jolpica'
+import type { CircuitRow, RaceRow } from '../../types'
 import type { SeasonData } from '../data'
+
+/** Un trazado de prueba por circuito: en producción están todos cargados, y sin ellos el reloj avisa. */
+export const tracks = (races: RaceRow[]): CircuitRow[] =>
+  races.map((r) => ({ id: r.circuitId, length: 1, altitude: 0, opened: 2000, firstGp: 2000, path: 'M0,0Z' }))
 
 export function season2026(): SeasonData {
   const { races, sessions } = parseCalendar(calendar)
