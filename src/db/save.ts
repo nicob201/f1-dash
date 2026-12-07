@@ -3,7 +3,8 @@ import { and, eq, getTableColumns, like, sql, type SQL } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { DrizzleD1Database } from 'drizzle-orm/d1'
 import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core'
-import type { CircuitRow, GridRow, ParsedResults, PitStopRow, RaceRow, SessionRow, StandingRow } from '../types'
+import { hasTimes } from '../notices/data'
+import type { CircuitRow, GridRow, ParsedResults, PitStopRow, RaceRow, ResultRow, SessionRow, StandingRow } from '../types'
 import { circuits, constructors, drivers, grids, kv, pitStops, races, results, sessions, standings } from './schema'
 
 export type Db = DrizzleD1Database
@@ -76,6 +77,19 @@ export async function saveResults(db: Db, parsed: ParsedResults): Promise<void> 
       [results.season, r.season], [results.round, r.round], [results.kind, r.kind],
     ]),
   ])
+}
+
+/**
+ * Jolpica puede publicar una clasificación solo con los puestos, y el reloj la completa con OpenF1.
+ * En esas rondas, los tiempos guardados se conservan por número de auto: volver a guardar no los borra.
+ */
+export function keepStoredTimes(incoming: ResultRow[], stored: ResultRow[]): ResultRow[] {
+  const timesOf = new Map(stored.map((r) => [`${r.round}:${r.carNumber}`, r]))
+  const timed = new Set(incoming.map((r) => r.round).filter((round) => hasTimes(incoming.filter((r) => r.round === round))))
+  return incoming.map((r) => {
+    const old = timed.has(r.round) ? undefined : timesOf.get(`${r.round}:${r.carNumber}`)
+    return old ? { ...r, q1: old.q1, q2: old.q2, q3: old.q3 } : r
+  })
 }
 
 export async function saveStandings(db: Db, rows: StandingRow[]): Promise<void> {

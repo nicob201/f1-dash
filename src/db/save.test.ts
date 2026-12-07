@@ -10,7 +10,7 @@ import quali21 from '../sources/__fixtures__/qualifying-2026-21.json'
 import results21 from '../sources/__fixtures__/results-2026-21.json'
 import { parseCalendar, parsePitStops, parseQualifying, parseResults, parseStandings } from '../sources/jolpica'
 import { matchSessionKeys, parseGrid, parseSessions } from '../sources/openf1'
-import { saveCalendar, saveCircuits, saveGrid, savePitStops, saveResults, saveStandings } from './save'
+import { keepStoredTimes, saveCalendar, saveCircuits, saveGrid, savePitStops, saveResults, saveStandings } from './save'
 
 const db = drizzle(env.DB)
 const TABLES = ['races', 'sessions', 'drivers', 'constructors', 'results', 'standings', 'pit_stops', 'grids', 'circuits']
@@ -114,4 +114,17 @@ it('tablas, paradas y grilla', async () => {
     await saveGrid(db, grid)
   }
   expect([await count('standings'), await count('pit_stops'), await count('grids')]).toEqual([25, 25, 22])
+})
+
+describe('una clasificación de Jolpica sin tiempos conserva los que completó OpenF1', () => {
+  const quali = parseQualifying(quali21).results
+  const bare = quali.map((r) => ({ ...r, q1: null, q2: null, q3: null }))
+  it('toma los tiempos guardados por ronda y número de auto; puestos y pilotos quedan los de Jolpica', () => {
+    const stored = quali.map((r) => ({ ...r, driverId: 'otro', position: null }))
+    expect(keepStoredTimes(bare, stored)).toEqual(quali)
+    expect(keepStoredTimes(bare, quali.map((r) => ({ ...r, round: 20 })))).toEqual(bare)
+  })
+  it('una ronda con tiempos de Jolpica se queda con los suyos', () => {
+    expect(keepStoredTimes(quali, quali.map((r) => ({ ...r, q1: '9:99.999' })))).toEqual(quali)
+  })
 })
